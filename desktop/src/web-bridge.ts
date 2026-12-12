@@ -43,14 +43,14 @@
     link.remove();
   }
   function chooseText() {
-    return new Promise<string | null>(resolve => {
+    return new Promise<string | null>((resolve, reject) => {
       const picker = document.createElement("input");
       picker.type = "file";
       picker.accept = ".txt,.md,text/plain,text/markdown";
       picker.addEventListener("change", async () => {
         const file = picker.files?.[0];
         if (!file) return resolve(null);
-        if (file.size > 1024 * 1024) return resolve(null);
+        if (file.size > 1024 * 1024) return reject(new Error("O arquivo passa de 1 MB. Escolha um relato menor."));
         const key = "navegador:" + files.size + ":" + file.name;
         files.set(key, await file.text());
         resolve(key);

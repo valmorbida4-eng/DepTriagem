@@ -104,6 +104,17 @@ test("recusa Host e Origin desconhecidos e aceita o proxy autorizado", async t =
   assert.equal((await invoke("app:state", {}, {Origin: "null"})).status, 403);
   assert.equal((await invoke("app:state", {}, {Origin: ""})).status, 403);
   assert.equal((await invoke("app:state", {}, {Origin: "https://exemplo-colab.example"})).status, 200);
+  // Outra porta do mesmo computador é outra origem, mesmo sendo o mesmo site para o cookie.
+  assert.equal((await invoke("app:state", {}, {Origin: `http://127.0.0.1:${running.port + 1}`})).status, 403);
+  assert.equal((await invoke("app:state", {}, {Origin: `http://localhost:${running.port}`})).status, 403);
+  assert.equal((await invoke("app:state", {}, {Origin: "http://exemplo-colab.example"})).status, 403);
+});
+
+test("o redirect do token preserva os outros parâmetros", async t => {
+  const {running} = await started(t);
+  const login = await request(running.port, `/manuais/usuario.html?token=${running.token}&secao=monitor`);
+  assert.equal(login.status, 303);
+  assert.equal(login.headers.location, "./usuario.html?secao=monitor");
 });
 
 test("valida método, tipo, tamanho e canal da API", async t => {

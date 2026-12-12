@@ -13,6 +13,8 @@ import type {ReportProgress} from "./progress";
 export const serverTokenFile = join(dataDir, "server-token");
 const loopbackNames = ["127.0.0.1", "localhost", "::1", "[::1]"];
 const bodyLimit = 2 * 1024 * 1024;
+const downloadTtl = 10 * 60_000;
+const maxStreamsPerClient = 4, maxStreams = 32, maxPendingRefusals = 32;
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
@@ -60,9 +62,13 @@ function hostName(header: string | undefined) {
   return value.replace(/:\d+$/, "");
 }
 
-function originHost(origin: string) {
-  try { return hostName(new URL(origin).host); }
-  catch { return ""; }
+/** Origem completa (esquema, host e porta) igual à do pedido, ou um proxy HTTPS liberado com --allow-host. */
+function sameOriginWith(origin: string, request: IncomingMessage, proxyHosts: Set<string>) {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.host.toLowerCase() === (request.headers.host || "").trim().toLowerCase()) return true;
+    return parsed.protocol === "https:" && proxyHosts.has(hostName(parsed.host));
+  } catch { return false; }
 }
 
 function equal(a: string, b: string) {
@@ -120,19 +126,25 @@ export async function startServer(options: ServeOptions = {}) {
   if (!["0.0.0.0", "::"].includes(host)) allowed.add(hostName(host.includes(":") && !host.startsWith("[") ? `[${host}]` : host));
   const index = webIndex(await readFile(join(root, "index.html"), "utf8"));
   const files = await staticFiles(root);
-  const downloads = new Map<string, string>();
+  const downloads = new Map<string, {path: string; expires: number}>();
   const streams = new Map<ServerResponse, string>();
-  let failures = 0;
+  // Falhas contadas por endereço; acima do limite de recusas pendentes, responde sem atraso.
+  const failures = new Map<string, number>();
+  let pendingRefusals = 0;
+  const proxyHosts = new Set((options.allowHosts ?? []).map(item => hostName(item)));
 
   const send = (client: string | undefined, event: string, data: unknown) => {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const [response, owner] of streams) if (!client || owner === client) response.write(payload);
   };
   const offer = (path: string) => {
+    const now = Date.now();
+    for (const [key, item] of downloads) if (item.expires <= now) downloads.delete(key);
     const id = randomBytes(18).toString("base64url");
-    downloads.set(id, path);
+    downloads.set(id, {path, expires: now + downloadTtl});
     return "api/file/" + id;
   };
+  const sameOrigin = (origin: string, request: IncomingMessage) => sameOriginWith(origin, request, proxyHosts);
   const unavailable = (text: string) => () => { throw new Error(text); };
   const shared = sharedHandlers({mode: "web", packaged: false, dark: () => false,
     monitorFinished: run => send(undefined, "monitor:changed", run)});
@@ -179,9 +191,16 @@ export async function startServer(options: ServeOptions = {}) {
     response.writeHead(status, {"Content-Type": type});
     response.end(text);
   };
-  const refuse = async (response: ServerResponse) => {
-    failures = Math.min(failures + 1, 6);
-    await new Promise(resolve => setTimeout(resolve, 100 * 2 ** failures));
+  const refuse = async (request: IncomingMessage, response: ServerResponse) => {
+    const address = request.socket.remoteAddress || "";
+    const count = Math.min((failures.get(address) ?? 0) + 1, 6);
+    failures.set(address, count);
+    if (failures.size > 1000) failures.clear();
+    if (pendingRefusals < maxPendingRefusals) {
+      pendingRefusals++;
+      try { await new Promise(resolve => setTimeout(resolve, 100 * 2 ** count)); }
+      finally { pendingRefusals--; }
+    }
     reply(response, 401, "Acesso negado. Abra o link com ?token= impresso pelo servidor.");
   };
 
@@ -191,19 +210,20 @@ export async function startServer(options: ServeOptions = {}) {
     const url = new URL(request.url || "/", "http://local");
     const offered = url.searchParams.get("token");
     if (offered !== null) {
-      if (!equal(offered, token)) return refuse(response);
-      failures = 0;
+      if (!equal(offered, token)) return refuse(request, response);
+      failures.delete(request.socket.remoteAddress || "");
+      url.searchParams.delete("token");
       const secure = request.headers["x-forwarded-proto"] === "https" || "encrypted" in request.socket;
       response.writeHead(303, {
         "Set-Cookie": `deptriagem_session=${session}; HttpOnly; SameSite=Strict; Path=/${secure ? "; Secure" : ""}`,
-        Location: "./" + (url.pathname.endsWith("/") ? "" : basename(url.pathname)),
+        Location: "./" + (url.pathname.endsWith("/") ? "" : basename(url.pathname)) + url.search,
       });
       return response.end();
     }
     const bearer = /^Bearer (.+)$/.exec(request.headers.authorization || "")?.[1];
     const byCookie = equal(cookies(request).deptriagem_session || "", session);
-    if (!byCookie && !(bearer && equal(bearer, token))) return refuse(response);
-    failures = 0;
+    if (!byCookie && !(bearer && equal(bearer, token))) return refuse(request, response);
+    failures.delete(request.socket.remoteAddress || "");
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
       return reply(response, 200, index, types[".html"]);
@@ -214,7 +234,8 @@ export async function startServer(options: ServeOptions = {}) {
       return createReadStream(path).on("error", () => response.destroy()).pipe(response);
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/file/")) {
-      const path = downloads.get(url.pathname.slice("/api/file/".length));
+      const offeredFile = downloads.get(url.pathname.slice("/api/file/".length));
+      const path = offeredFile && offeredFile.expires > Date.now() ? offeredFile.path : undefined;
       if (!path) return reply(response, 404, "Arquivo indisponível.");
       response.writeHead(200, {"Content-Type": types[extname(path)] || "application/octet-stream",
         "Content-Disposition": `attachment; filename="${basename(path).replace(/[^\w.-]/g, "_")}"`});
@@ -225,6 +246,9 @@ export async function startServer(options: ServeOptions = {}) {
       if (!/^[\w-]{8,64}$/.test(client)) return reply(response, 400, "Cliente inválido.");
       response.writeHead(200, {"Content-Type": "text/event-stream; charset=utf-8", Connection: "keep-alive"});
       response.write(": conectado\n\n");
+      const own = [...streams].filter(([, owner]) => owner === client).map(([item]) => item);
+      for (const old of own.slice(0, Math.max(0, own.length - maxStreamsPerClient + 1))) { streams.delete(old); old.end(); }
+      if (streams.size >= maxStreams) { const [oldest] = streams.keys(); streams.delete(oldest); oldest.end(); }
       streams.set(response, client);
       request.on("close", () => streams.delete(response));
       return;
@@ -237,7 +261,7 @@ export async function startServer(options: ServeOptions = {}) {
       if (!handler) return reply(response, 404, "Operação inválida.");
       if (!/^application\/json\b/i.test(request.headers["content-type"] || "")) return reply(response, 415, "Envie JSON.");
       const origin = request.headers.origin;
-      if (origin ? !allowed.has(originHost(origin)) : !bearer) return reply(response, 403, "Origem do pedido inválida.");
+      if (origin ? !sameOrigin(origin, request) : !bearer) return reply(response, 403, "Origem do pedido inválida.");
       let input: Input;
       try { input = await body(request); }
       catch (error) { return reply(response, (error as {status?: number}).status ?? 400, message(error)); }
