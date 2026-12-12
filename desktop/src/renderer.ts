@@ -1424,12 +1424,28 @@ act("copy-diagnostics", async () => {
   setStatus("Diagn\u00f3stico copiado.");
 });
 
+// No navegador (modo servidor), recursos que dependem da janela local ficam ocultos e os caminhos são digitados.
+let webMode = false;
+function applyWebMode() {
+  document.documentElement.dataset.mode = "web";
+  document.querySelectorAll<HTMLElement>("[data-pick], [data-page=updates], #update-badge, #page-updates, #open-launcher, #github-login")
+    .forEach(element => { element.hidden = true; });
+  field<HTMLInputElement>("reports-path").readOnly = false;
+  field<HTMLInputElement>("reports-path").placeholder = "Caminho absoluto no servidor ou pasta de relat\u00f3rios do perfil";
+  for (const id of ["project-folder", "review-osv", "review-kev", "mcp-folder", "mcp-workspace"]) {
+    field<HTMLInputElement>(id).placeholder = "Caminho absoluto no servidor";
+  }
+  setText("monitor-platform-note", "No modo servidor, o agendamento executa enquanto o servidor estiver ativo com --monitor.");
+}
+
 async function initialize() {
-  const state = await invoke<{version: string; dark: boolean; platform: string; modelEfforts?: Record<string, string[]>; modelListings?: string[]; settings: {theme?: string; catalog_dir?: string;
+  const state = await invoke<{version: string; dark: boolean; platform: string; mode?: string; modelEfforts?: Record<string, string[]>; modelListings?: string[]; settings: {theme?: string; catalog_dir?: string;
     scanner?: string; reports_dir?: string; models?: ModelChoices; launcher_models?: Partial<Record<Role, string>>;
     triage_decider?: DeciderChoice; launcher_reviewer?: {model?: string; port?: number}; update_check?: boolean}}>("app:state");
   setText("version", "· v" + state.version);
-  if (state.platform !== "win32") setText("apply-update", "Baixar pacote verificado");
+  webMode = state.mode === "web";
+  if (webMode) applyWebMode();
+  else if (state.platform !== "win32") setText("apply-update", "Baixar pacote verificado");
   else setText("monitor-platform-note", "Fechar a janela mant\u00e9m o monitor ativo na bandeja. Para interromper, pause o agendamento ou saia do DepTriagem.");
   setText("installed-version", "DepTriagem " + state.version);
   dark = state.dark;
@@ -1474,8 +1490,9 @@ async function initialize() {
   refreshTriageSelection(true);
   field<HTMLInputElement>("automatic-update").checked = state.settings.update_check !== false;
   applyTheme(); field<HTMLButtonElement>("theme-toggle").disabled = false; showPage("projects"); repaintControls();
-  await Promise.all([loadCatalogs(), showLastInstall(), invoke<TokenStatus>("launcher:token-status").then(showTokenStatus),
+  await Promise.all([loadCatalogs(), webMode || showLastInstall(), invoke<TokenStatus>("launcher:token-status").then(showTokenStatus),
     refreshGithubAccount()]);
+  if (webMode) return;
   if (checked("automatic-update")) void checkUpdate();
   setInterval(() => { if (checked("automatic-update")) void checkUpdate(); }, 86400000);
 }

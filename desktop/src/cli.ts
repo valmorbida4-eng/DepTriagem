@@ -12,6 +12,7 @@ import {listModels, modelConfig, testModel, triageWithModel} from "./models";
 import {atomicJson, message, port, version} from "./system";
 import {checkUpdate, fetchUpdate, lastInstall, launchVerifiedUpdate} from "./updates";
 import {migratePreviousProfile} from "./migration";
+import {startServer} from "./server";
 
 const help = `DepTriagem ${version}
 
@@ -28,6 +29,7 @@ const help = `DepTriagem ${version}
   github status|repos
   monitor status
   update check|download|install|status [--directory PASTA]
+  serve [--host 127.0.0.1] [--port 8899] [--new-token] [--monitor] [--allow-host NOME]
 
 Opções de análise: --scanner, --catalog-dir, --model-guidance,
 --chat-port, --chat-model e --chat-timeout.
@@ -55,6 +57,8 @@ export async function main(args: string[]) {
       "chat-port": {type: "string"}, "chat-model": {type: "string"}, "chat-timeout": {type: "string"},
       decider: {type: "string"}, "decider-port": {type: "string"}, "decider-model": {type: "string"}, "decider-effort": {type: "string"},
       threshold: {type: "string"}, note: {type: "string"},
+      host: {type: "string"}, port: {type: "string"}, "new-token": {type: "boolean"}, monitor: {type: "boolean"},
+      "allow-host": {type: "string", multiple: true},
       kev: {type: "string"}, "max-kev-age": {type: "string"}, source: {type: "string"}, directory: {type: "string"},
     },
   });
@@ -62,7 +66,7 @@ export async function main(args: string[]) {
   const print = (data: unknown) => { console.log(JSON.stringify(data, null, 2)); };
   if (values.version) { console.log(`deptriagem ${version}`); return 0; }
   if (values.help || !command) { console.log(help.trim()); return 0; }
-  if (["analyze", "catalogs", "scanner-install"].includes(command) || (command === "mcp" && action === "serve")) {
+  if (["analyze", "catalogs", "scanner-install", "serve"].includes(command) || (command === "mcp" && action === "serve")) {
     await migratePreviousProfile().catch(() => {
       console.error("A migração do perfil anterior ficou incompleta. Serão usadas as configurações atuais.");
     });
@@ -171,6 +175,23 @@ export async function main(args: string[]) {
         await launchVerifiedUpdate(path, process.execPath, update.sha256!, update.version!, false);
         print({status: "pending", version: update.version, download: path});
       } else print({...update, download: path});
+      return 0;
+    }
+    case "serve": {
+      if (action) throw new Error("Use serve com --host, --port, --new-token, --monitor e --allow-host.");
+      const running = await startServer({host: values.host, port: port(values.port, 8899), newToken: values["new-token"],
+        monitor: values.monitor, allowHosts: values["allow-host"]});
+      if (running.exposed) {
+        console.error(`Atenção: o servidor está aceitando conexões em ${values.host}. Use túnel SSH ou proxy com HTTPS.`);
+      }
+      console.error({environment: "Token lido de DEPTRIAGEM_SERVER_TOKEN.", file: "Token lido do perfil.",
+        generated: "Token novo gravado no perfil."}[running.tokenSource]);
+      console.log(`DepTriagem ${version} no navegador: ${running.url}`);
+      await new Promise<void>(resolve => {
+        const stop = () => { void running.close().finally(resolve); };
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+      });
       return 0;
     }
     default: throw new Error("Comando desconhecido. Use --help.");

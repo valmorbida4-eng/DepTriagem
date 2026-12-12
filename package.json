@@ -12,6 +12,7 @@
     "test": "npm run build && node --test desktop/tests/*.test.cjs",
     "smoke:ui": "npm run build && electron desktop/smoke.cjs",
     "cli": "node build/electron/cli.js",
+    "serve": "node build/electron/cli.js serve",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never && node desktop/checksum.cjs",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb rpm --publish never && node desktop/checksum.cjs",
     "dist:mac": "npm run build && electron-builder --mac dmg --publish never && node desktop/checksum.cjs"

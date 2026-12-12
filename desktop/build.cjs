@@ -12,7 +12,9 @@ for (const name of ["tsconfig.json", "tsconfig.renderer.json"]) {
   });
 }
 const output = path.join(root, "build", "electron");
-fs.copyFileSync(path.join(root, "build", "renderer", "renderer.js"), path.join(output, "renderer.js"));
+for (const name of ["renderer.js", "web-bridge.js"]) {
+  fs.copyFileSync(path.join(root, "build", "renderer", name), path.join(output, name));
+}
 for (const name of ["index.html", "style.css"]) {
   fs.copyFileSync(path.join(__dirname, "src", name), path.join(output, name));
 }

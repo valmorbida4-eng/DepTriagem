@@ -13,5 +13,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/renderer.ts"]
+  "exclude": ["src/renderer.ts", "src/web-bridge.ts"]
 }

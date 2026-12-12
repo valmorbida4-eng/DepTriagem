@@ -189,6 +189,85 @@ Use `mcp config CLIENTE --root PASTA` para gerar a configuração da
 análise por agentes. O servidor local também pode consultar as datas
 dos catálogos. [Configuração e ferramentas MCP](docs/mcp.md).
 
+## Modo servidor (navegador)
+
+O comando `serve` abre a mesma interface no navegador usando apenas o
+Node.js, sem Electron. Use-o em uma VPS ou no Google Colab. Decisão em
+[ADR 0013](docs/adr/0013-modo-servidor-web.md).
+
+### Instalar no Linux sem interface gráfica
+
+```sh
+# Node.js 22.12+ e git; GitHub CLI (gh) opcional, para repositórios
+git clone https://github.com/valmorbida4-eng/DepTriagem && cd DepTriagem
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
+npm run build
+node build/electron/cli.js scanner-install
+node build/electron/cli.js catalogs update
+node build/electron/cli.js serve
+```
+
+O servidor imprime o link `http://127.0.0.1:8899/?token=...`. No primeiro
+acesso, o navegador troca o token por um cookie de sessão e limpa a URL.
+Sem token, todas as respostas são 401.
+
+- **Token:** usa `DEPTRIAGEM_SERVER_TOKEN` (mínimo 32 caracteres) ou gera
+  um e grava em `server-token` no perfil, com permissão só para o usuário.
+  O token se mantém entre reinícios; `serve --new-token` gera outro e
+  derruba as sessões abertas.
+- **Rede:** escuta só em `127.0.0.1`. `--host 0.0.0.0` abre a rede de
+  propósito e não tem HTTPS próprio; prefira túnel SSH ou proxy com HTTPS.
+- **Opções:** `--port`, `--monitor` (executa o Monitoramento GitHub
+  enquanto o servidor estiver ativo) e `--allow-host NOME` (domínio de um
+  proxy, como o do Colab).
+- **Perfil:** `DEPTRIAGEM_DATA_DIR` ou `~/.local/share/DepTriagem`, com
+  preferências, scanner, catálogos (npm ocupa cerca de 220 MB) e relatórios.
+
+No navegador, digite os caminhos de pastas e arquivos do servidor. O
+relatório JSON é baixado pela página, e o relato da triagem pode ser
+escolhido no computador local. A exportação completa vai para a pasta de
+relatórios do servidor. O atualizador, a abertura do Launcher, o login do
+GitHub pela tela e **Guardar token** ficam desativados: atualize com
+`git pull`, `npm ci` e `npm run build`, use `gh auth login` ou `GH_TOKEN`
+no servidor e `DEPTRIAGEM_LAUNCHER_TOKEN` para o Launcher.
+
+### Acessar uma VPS
+
+```sh
+ssh -N -L 8899:127.0.0.1:8899 usuario@vps
+```
+
+Abra no PC o link impresso pelo servidor. Para usar o Llama Desktop
+Launcher do PC, acrescente ao mesmo comando
+`-R 8787:127.0.0.1:8787 -R 8080:127.0.0.1:8080 -R 8081:127.0.0.1:8081 -R 8090:127.0.0.1:8090`.
+Na VPS, o Launcher aparece em loopback como no desktop. Também é possível
+usar um servidor de chat local na VPS como **Revisor local manual** ou as
+APIs externas com as chaves no ambiente.
+
+### Usar no Google Colab
+
+```python
+from google.colab import drive, output
+import os, subprocess, urllib.parse
+drive.mount("/content/drive")
+os.environ["DEPTRIAGEM_DATA_DIR"] = "/content/drive/MyDrive/DepTriagem"
+subprocess.run("curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs", shell=True, check=True)
+subprocess.run("git clone https://github.com/valmorbida4-eng/DepTriagem /content/DepTriagem && cd /content/DepTriagem"
+               " && ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci && npm run build", shell=True, check=True)
+proxy = output.eval_js("google.colab.kernel.proxyPort(8899)")
+subprocess.Popen(["node", "/content/DepTriagem/build/electron/cli.js", "serve",
+                  "--allow-host", urllib.parse.urlparse(proxy).hostname],
+                 stdout=open("/content/deptriagem.log", "w"), stderr=subprocess.STDOUT)
+```
+
+Leia o token em `/content/drive/MyDrive/DepTriagem/server-token` e abra
+`<endereço do proxy>?token=<token>`. Com o perfil no Drive, o token, as
+preferências e os catálogos persistem entre sessões. Na primeira sessão, rode
+`scanner-install` e `catalogs update`. Para análises mais rápidas, copie a
+pasta `catalogs` do perfil para `/content/catalogs` no início, informe essa
+pasta em **Fontes e ferramentas** e copie de volta depois de atualizar os
+catálogos.
+
 ## Desenvolvimento
 
 Use Node.js 22.12 ou superior e npm. As três dependências diretas de
@@ -200,6 +279,7 @@ npm start
 npm test
 npm run smoke:ui
 npm run cli -- --help
+npm run serve
 npm run dist:win
 ```
 
