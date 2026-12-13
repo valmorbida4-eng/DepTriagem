@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.13.0
+
+- Modo servidor web: `serve` abre a mesma interface no navegador com Node puro, sem Electron, para uso em VPS ou no Google Colab, com token persistente, cookie de sessão e escuta em `127.0.0.1` por padrão.
+- Handlers da interface passam a ser compartilhados entre o Electron e o servidor.
+
 ## 0.12.6
 
 - Move o botão de tema para o menu superior, com alternância entre Sistema, Claro e Escuro.
