@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 0.13.1
+
+- Corrige a atualização dos catálogos OSV no app instalado pelo MSIX: o controle positivo roda numa pasta temporária do sistema, e a falha mostra o motivo dado pelo scanner.
+
 ## 0.13.0
 
 - Modo servidor web: `serve` abre a mesma interface no navegador com Node puro, sem Electron, para uso em VPS ou no Google Colab, com token persistente, cookie de sessão e escuta em `127.0.0.1` por padrão.
