@@ -62,6 +62,9 @@ test("cada catálogo OSV passa pelo scanner offline antes de substituir a cópia
     assert.equal(program, "scanner-local");
     if (args[0] === "--version") return {code: 0, output: Buffer.from("osv-scanner version: 2.7.1")};
     assert.ok(args.includes("--offline") && args.includes("--no-resolve"));
+    // A prova roda fora da pasta do catálogo (AppData pode ser redirecionado em apps MSIX).
+    assert.ok(!resolve(options.cwd).startsWith(resolve(root)), "controle positivo deve rodar fora do catálogo");
+    assert.ok(resolve(options.env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY).startsWith(resolve(root)));
     const probe = JSON.parse(await fs.readFile(join(options.cwd, "control.json"), "utf8"));
     const {package: pkg} = probe.results[0].packages[0];
     await fs.access(join(options.env.OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY, "osv-scalibr", pkg.ecosystem, "all.zip"));
@@ -81,6 +84,23 @@ test("cada catálogo OSV passa pelo scanner offline antes de substituir a cópia
   const failed = await catalogs.syncCatalogs(root, "npm", undefined, "scanner-local");
   assert.match(failed.npm.error, /Controle positivo.*CVE-2021-23337/);
   assert.deepEqual(await catalogs.snapshot(root, "npm", true), previous);
+});
+
+test("controle positivo mostra o motivo quando o scanner não consegue rodar", async t => {
+  const root = await directory(t);
+  t.mock.method(system, "download", async (url, path) => {
+    const payload = storedZip("CVE-2021-23337", {id: "CVE-2021-23337", affected: [{package: {ecosystem: "npm"}}]});
+    await fs.writeFile(path, payload);
+    return {sha256: hash(payload), bytes: payload.length};
+  });
+  t.mock.method(system, "run", async (_program, args) => {
+    if (args[0] === "--version") return {code: 0, output: Buffer.from("osv-scanner version: 2.7.1")};
+    return {code: 127, output: Buffer.alloc(0), diagnostics: "Starting filesystem walk for root: C:\\\n" +
+      "fserr (non-permission error): statat control.json: too many levels of symbolic links\nEnd status: 0 dirs visited\n"};
+  });
+  const failed = await catalogs.syncCatalogs(root, "npm", undefined, "scanner-local");
+  assert.match(failed.npm.error, /código 127.*too many levels of symbolic links/);
+  assert.equal(await catalogs.snapshot(root, "npm", true), null);
 });
 
 test("CVSS v2, v3 e v4 e correções publicadas são preservados por advisory", () => {
