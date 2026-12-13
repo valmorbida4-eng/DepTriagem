@@ -1,5 +1,6 @@
 import {createHash, randomUUID} from "node:crypto";
 import {chmod, mkdir, mkdtemp, rename, rm, stat, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import type {ReportProgress} from "./progress";
 import {archive} from "./zip";
@@ -65,25 +66,42 @@ const canaries = {
   NuGet: ["Newtonsoft.Json", "12.0.1", "CVE-2024-21907"],
 } as const;
 
-async function positiveControl(source: Exclude<Source, "KEV">, cwd: string, tool: Awaited<ReturnType<typeof scanner>>) {
+// Último trecho útil do stderr do scanner, para a falha dizer por que ele não rodou.
+function scannerDetail(diagnostics: string) {
+  const lines = diagnostics.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const line = [...lines].reverse().find(item => /error|erro|fserr|could not|failed/i.test(item)) ?? lines[lines.length - 1];
+  return line ? line.slice(0, 300) : "";
+}
+
+// O arquivo de prova fica na pasta temporária do sistema, não na pasta do catálogo: no Windows,
+// quando o DepTriagem roda dentro de um app empacotado em MSIX, o que ele grava em AppData é
+// redirecionado, e o OSV-Scanner recusa ler esse arquivo ("too many levels of symbolic links").
+async function positiveControl(source: Exclude<Source, "KEV">, db: string, tool: Awaited<ReturnType<typeof scanner>>) {
   const [name, version, advisory] = canaries[source];
-  const config = join(cwd, "scanner.toml"), output = join(cwd, "control-result.json");
-  await atomicJson(join(cwd, "control.json"), {results: [{packages: [{package: {ecosystem: source, name, version}}]}]});
-  await writeFile(config, "# DepTriagem: controle positivo sem supressões.\n", {flag: "wx"});
-  const result = await run(tool.executable, ["scan", "source", "--offline", "--no-resolve", "--all-packages", "--format", "json",
-    "--config", config, "--lockfile", "osv-scanner:control.json", "--output-file", output], {
-    cwd, timeout: 120_000, env: {...process.env, OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: join(cwd, "db")},
-  });
-  const failure = () => new Error(`Controle positivo de ${source} falhou: o scanner não retornou ${advisory}.`);
-  if (![0, 1].includes(result.code)) throw failure();
-  type CanaryPackage = {package?: {ecosystem?: string; name?: string; version?: string};
-    vulnerabilities?: {id?: string; aliases?: string[]; withdrawn?: string}[]};
-  const data = await json<{results?: {packages?: CanaryPackage[]}[]}>(output).catch(() => null);
-  const found = data?.results?.some(entry => entry.packages?.some(item => item.package?.ecosystem === source &&
-    item.package.name?.toLowerCase() === name.toLowerCase() && item.package.version === version &&
-    item.vulnerabilities?.some(record => !record.withdrawn && (record.id === advisory || record.aliases?.includes(advisory)))));
-  if (!found) throw failure();
-  return {advisory, scanner_version: tool.version, verified_at: new Date().toISOString()};
+  const cwd = await mkdtemp(join(tmpdir(), "deptriagem-control-"));
+  try {
+    const config = join(cwd, "scanner.toml"), output = join(cwd, "control-result.json");
+    await atomicJson(join(cwd, "control.json"), {results: [{packages: [{package: {ecosystem: source, name, version}}]}]});
+    await writeFile(config, "# DepTriagem: controle positivo sem supressões.\n", {flag: "wx"});
+    const result = await run(tool.executable, ["scan", "source", "--offline", "--no-resolve", "--all-packages", "--format", "json",
+      "--config", config, "--lockfile", "osv-scanner:control.json", "--output-file", output], {
+      cwd, timeout: 120_000, env: {...process.env, OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: db},
+    });
+    const failure = () => new Error(`Controle positivo de ${source} falhou: o scanner não retornou ${advisory}.`);
+    if (![0, 1].includes(result.code)) {
+      const detail = scannerDetail(result.diagnostics ?? "");
+      throw new Error(`Controle positivo de ${source} falhou: o scanner terminou com o código ${result.code}` +
+        (detail ? ` (${detail}).` : "."));
+    }
+    type CanaryPackage = {package?: {ecosystem?: string; name?: string; version?: string};
+      vulnerabilities?: {id?: string; aliases?: string[]; withdrawn?: string}[]};
+    const data = await json<{results?: {packages?: CanaryPackage[]}[]}>(output).catch(() => null);
+    const found = data?.results?.some(entry => entry.packages?.some(item => item.package?.ecosystem === source &&
+      item.package.name?.toLowerCase() === name.toLowerCase() && item.package.version === version &&
+      item.vulnerabilities?.some(record => !record.withdrawn && (record.id === advisory || record.aliases?.includes(advisory)))));
+    if (!found) throw failure();
+    return {advisory, scanner_version: tool.version, verified_at: new Date().toISOString()};
+  } finally { await rm(cwd, {recursive: true, force: true}); }
 }
 
 async function syncOne(root: string, source: Source, tool?: Awaited<ReturnType<typeof scanner>>, progress?: ReportProgress): Promise<Snapshot> {
@@ -112,7 +130,7 @@ async function syncOne(root: string, source: Source, tool?: Awaited<ReturnType<t
         throw new Error(`Catálogo OSV ${source} vazio ou incompatível.`);
       });
       progress?.({label: "Executando controle positivo de " + name});
-      control = await positiveControl(source, temp, tool!);
+      control = await positiveControl(source, join(temp, "db"), tool!);
       if (await hashFile(path) !== sha256) throw new Error(`O catálogo OSV ${source} mudou durante a validação.`);
     }
     const target = join(root, snapshotName(source, sha256));
