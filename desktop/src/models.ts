@@ -126,7 +126,46 @@ const openCodeKeys: Record<string, string> = {
   "fireworks-ai": "FIREWORKS_API_KEY", groq: "GROQ_API_KEY", openrouter: "OPENROUTER_API_KEY", zenmux: "ZENMUX_API_KEY",
 };
 
-async function openCodeAuth(): Promise<Record<string, unknown>> {
+interface OpenCodeTool {program: string; major: 1 | 2}
+
+const openCodeBaseConfig = () => ({permission: {"*": "deny"}, mcp: {}, plugin: []} as Record<string, unknown>);
+
+async function openCodeTool(cwd: string): Promise<OpenCodeTool> {
+  const {program} = await toolProgram("opencode");
+  const installed = await run(program, ["--version"], {cwd, env: isolatedEnv(cwd), timeout: 15_000, limit: 8192});
+  const text = installed.output.toString();
+  const found = text.trim().split(/\r?\n/)[0]?.slice(0, 40);
+  const major = Number(/^(?:opencode\s+)?v?(\d+)\.\d+/im.exec(text.trim())?.[1]);
+  if (installed.code || (major !== 1 && major !== 2)) {
+    throw new Error(`Instale o OpenCode CLI 1.x ou 2.x. Encontrado: ${found || "versão desconhecida"} em ${program}.`);
+  }
+  return {program, major};
+}
+
+// O OpenCode 2.x guarda as credenciais no próprio banco e ignora OPENCODE_AUTH_CONTENT. O export roda com os
+// diretórios do usuário, mas sem MCP, plugins nem configuração de projeto; só as chaves ativas são aproveitadas.
+async function openCodeExport(program: string, cwd: string): Promise<Record<string, unknown> | undefined> {
+  const xdg = Object.fromEntries(["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+    .filter(name => process.env[name]).map(name => [name, process.env[name]]));
+  const result = await run(program, ["auth", "export", "--standalone"], {cwd, timeout: 20_000, limit: 256 * 1024, env: {
+    ...runtimeEnv(), ...xdg, OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    OPENCODE_DISABLE_EXTERNAL_SKILLS: "1", OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(openCodeBaseConfig()),
+  }});
+  if (result.code) return undefined;
+  const list: unknown = JSON.parse(result.output.toString());
+  if (!Array.isArray(list)) return undefined;
+  type Credential = {integrationID?: unknown; active?: unknown; value?: {type?: unknown; key?: unknown}};
+  return Object.fromEntries((list as Credential[]).filter(item => item && typeof item.integrationID === "string" &&
+    item.active !== false && item.value?.type === "key" && typeof item.value.key === "string")
+    .map(item => [item.integrationID as string, {type: "api", key: item.value!.key}]));
+}
+
+async function openCodeAuth(tool: OpenCodeTool, cwd: string): Promise<Record<string, unknown>> {
+  if (tool.major === 2) {
+    const exported = await openCodeExport(tool.program, cwd).catch(() => undefined);
+    if (exported && Object.keys(exported).length) return exported;
+  }
   const path = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode", "auth.json");
   try {
     const auth: unknown = JSON.parse(await readFile(path, "utf8"));
@@ -140,14 +179,8 @@ function connectedOpenCodeProviders(auth: Record<string, unknown>) {
     record && typeof record === "object" && (record as {type?: string}).type === "api").map(([provider]) => provider);
 }
 
-async function openCodeSession(cwd: string, providers: string[], configured: Record<string, unknown> = {}) {
-  const {program} = await toolProgram("opencode");
+async function openCodeSession(cwd: string, tool: OpenCodeTool, providers: string[], configured: Record<string, unknown> = {}) {
   const isolated = isolatedEnv(cwd);
-  const installed = await run(program, ["--version"], {cwd, env: isolated, timeout: 15_000, limit: 8192});
-  const found = installed.output.toString().trim().split(/\r?\n/)[0]?.slice(0, 40);
-  if (installed.code || !/^v?1\./m.test(installed.output.toString())) {
-    throw new Error(`Instale o OpenCode CLI 1.x. Encontrado: ${found || "versão desconhecida"} em ${program}.`);
-  }
   const auth = Object.fromEntries(providers.filter(provider => Object.hasOwn(configured, provider))
     .map(provider => [provider, configured[provider]]));
   const keys = Object.fromEntries(providers.filter(provider => Object.hasOwn(openCodeKeys, provider))
@@ -155,26 +188,49 @@ async function openCodeSession(cwd: string, providers: string[], configured: Rec
       (provider === "google" ? process.env.GEMINI_API_KEY : undefined)]));
   const catalog = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "opencode", "models.json");
   const cached = providers.length ? await stat(catalog).catch(() => undefined) : undefined;
+  const config = openCodeBaseConfig();
+  if (tool.major === 2) {
+    // Na 2.x a chave do provedor escolhido entra pela configuração em memória da sessão isolada.
+    const apiKeys = Object.entries(auth).flatMap(([provider, record]) => {
+      const key = (record as {key?: unknown} | null)?.key;
+      return typeof key === "string" ? [[provider, {options: {apiKey: key}}] as const] : [];
+    });
+    if (apiKeys.length) config.provider = Object.fromEntries(apiKeys);
+  }
   const env = {...isolated,
     OPENCODE_MODELS_PATH: cached?.isFile() && cached.size <= 16 * 1024 ** 2 ? catalog : undefined,
-    OPENCODE_AUTH_CONTENT: JSON.stringify(auth), OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    ...(tool.major === 1 ? {OPENCODE_AUTH_CONTENT: JSON.stringify(auth)} : {}), OPENCODE_DISABLE_PROJECT_CONFIG: "1",
     OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_DISABLE_EXTERNAL_SKILLS: "1", OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
-    OPENCODE_PERMISSION: '{"*":"deny"}', OPENCODE_CONFIG_CONTENT: '{"permission":{"*":"deny"},"mcp":{},"plugin":[]}',
+    OPENCODE_PERMISSION: '{"*":"deny"}', OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
     ...keys,
   };
-  return {program, env};
+  return {program: tool.program, env};
+}
+
+function openCodeFailure(output: Buffer): Error {
+  for (const line of output.toString().split(/\r?\n/)) {
+    let event: {type?: string; error?: {message?: unknown}};
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.type !== "error" || typeof event.error?.message !== "string") continue;
+    if (/usage limit|rate limit|quota|insufficient|credit|billing/i.test(event.error.message)) {
+      return new ModelExecutionError("O provedor do OpenCode CLI recusou a consulta por limite de uso ou saldo.");
+    }
+    return cliExecutionError("OpenCode CLI", event.error.message, true);
+  }
+  return new Error("OpenCode CLI indisponível.");
 }
 
 async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: number, localPort?: number) {
   const id = model.model;
   if (!id || !modelId.test(id)) throw new Error("Informe o ID do modelo do OpenCode.");
   const [provider] = id.split("/");
-  const auth = localPort === undefined ? await openCodeAuth() : {};
+  const tool = await openCodeTool(cwd);
+  const auth = localPort === undefined ? await openCodeAuth(tool, cwd) : {};
   if (localPort === undefined && (!id.includes("/") ||
     !(Object.hasOwn(openCodeKeys, provider) || connectedOpenCodeProviders(auth).includes(provider)))) {
     throw new Error("Informe provedor/modelo de um provedor integrado do OpenCode CLI.");
   }
-  const {program, env} = await openCodeSession(cwd, localPort === undefined ? [provider] : [], auth);
+  const {program, env} = await openCodeSession(cwd, tool, localPort === undefined ? [provider] : [], auth);
   if (localPort !== undefined) {
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
       ...JSON.parse(env.OPENCODE_CONFIG_CONTENT), enabled_providers: ["deptriagem-local"],
@@ -186,10 +242,14 @@ async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: n
   }
   const attachment = join(cwd, "orientacao.txt");
   await writeFile(attachment, prompt, {flag: "wx", mode: 0o600});
-  const args = ["run", "--pure", "--format", "json", "--model", localPort === undefined ? id : "deptriagem-local/" + id,
-    ...(model.effort ? ["--variant", model.effort] : []), "--file", attachment, "--", "Responda à orientação no arquivo anexado."];
+  const target = localPort === undefined ? id : "deptriagem-local/" + id;
+  // 1.x: --pure e --variant. 2.x: servidor privado (--standalone, sem o serviço em segundo plano) e modelo#variante.
+  const args = tool.major === 1
+    ? ["run", "--pure", "--format", "json", "--model", target, ...(model.effort ? ["--variant", model.effort] : [])]
+    : ["run", "--standalone", "--format", "json", "--model", model.effort ? `${target}#${model.effort}` : target];
+  args.push("--file", attachment, "--", "Responda à orientação no arquivo anexado.");
   const runResult = await run(program, args, {cwd, env, timeout, limit: 256 * 1024});
-  if (runResult.code) throw new Error("OpenCode CLI indispon\u00edvel.");
+  if (runResult.code) throw openCodeFailure(runResult.output);
   const events = runResult.output.toString().trim().split(/\r?\n/).map(line => JSON.parse(line));
   return events.filter(item => item.type === "text").map(item => item.part?.text ?? item.text).join("");
 }
@@ -401,10 +461,12 @@ export async function listModels(provider: Provider, credentials: Credentials = 
         models = await codexModels(cwd);
         source = "Codex CLI";
       } else {
-        const auth = await openCodeAuth();
+        const tool = await openCodeTool(cwd);
+        const auth = await openCodeAuth(tool, cwd);
         const providers = [...new Set([...Object.keys(openCodeKeys), ...connectedOpenCodeProviders(auth)])];
-        const {program, env} = await openCodeSession(cwd, providers, auth);
-        const result = await run(program, ["models", "--pure"], {cwd, env, timeout: 20_000, limit: 512 * 1024});
+        const {program, env} = await openCodeSession(cwd, tool, providers, auth);
+        const result = await run(program, ["models", tool.major === 1 ? "--pure" : "--standalone"],
+          {cwd, env, timeout: 20_000, limit: 512 * 1024});
         if (result.code) throw new Error("O OpenCode CLI não retornou a lista de modelos.");
         models = result.output.toString().split(/\r?\n/).map(line => line.trim())
           .filter(id => id.includes("/") && providers.includes(id.split("/")[0])).map(id => ({id, label: id}));

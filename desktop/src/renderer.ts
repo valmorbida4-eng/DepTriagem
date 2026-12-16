@@ -240,7 +240,7 @@ const providerHelp: Record<string, string> = {
   openai: "Informe o ID do modelo e use uma chave OPENAI_API_KEY.",
   codex: "Usa o login ou a chave j\u00e1 configurados no Codex CLI. ID do modelo opcional.",
   claude: "Usa a sessão do Claude Code ou a chave ANTHROPIC_API_KEY, quando configurada.",
-  "opencode-cli": "Requer OpenCode CLI 1.x. Informe provedor/modelo e configure a credencial do provedor no CLI ou no ambiente.",
+  "opencode-cli": "Requer OpenCode CLI 1.x ou 2.x. Informe provedor/modelo e configure a credencial do provedor no CLI ou no ambiente.",
   agy: "Usa a sessão do Antigravity CLI (agy) ou a chave GEMINI_API_KEY, quando configurada.",
   opencode: "Use um modelo do OpenCode Zen compat\u00edvel com Chat Completions e uma chave OPENCODE_API_KEY.",
   gemini: "Informe o ID do modelo e use uma chave GEMINI_API_KEY.",
@@ -863,7 +863,7 @@ function refreshTriageDecider() {
     launcher: "Usa a porta do Decisor na aba Launcher.",
     systemone: "Usa /v1/systemone em 127.0.0.1. Inicie o servidor SystemOne antes do teste.",
     chat: "Usa /v1/chat/completions em 127.0.0.1. Inicie o servidor do modelo local antes do teste.",
-    opencode: "Escolha provedor/modelo entre os provedores integrados do OpenCode CLI 1.x.",
+    opencode: "Escolha provedor/modelo entre os provedores integrados do OpenCode CLI 1.x ou 2.x.",
     "opencode-local": "Inicie o servidor local que expõe o modelo por /v1/chat/completions e informe a porta.",
   };
   setText("triage-decider-help", hints[mode] ?? providerHelp[provider] ?? "");

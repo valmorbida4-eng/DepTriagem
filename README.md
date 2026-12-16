@@ -114,7 +114,7 @@ quando essas informações estão disponíveis.
 | ChatGPT / OpenAI API | ID do modelo e chave `OPENAI_API_KEY`. |
 | Codex CLI | Instalação e autenticação próprias do Codex. ID do modelo opcional. |
 | Claude Code CLI | Instalação do CLI e login ativo ou chave `ANTHROPIC_API_KEY`. ID do modelo opcional. |
-| OpenCode CLI | CLI 1.x e ID no formato `provedor/modelo`. A sessão isolada usa as conexões por chave da CLI e o catálogo em cache quando disponível. |
+| OpenCode CLI | CLI 1.x ou 2.x e ID no formato `provedor/modelo`. A sessão isolada usa as conexões por chave da CLI: na 1.x, as do `auth.json`; na 2.x, as do `opencode auth export`, com servidor privado (`--standalone`) e o esforço como variante do modelo. |
 | Antigravity CLI (`agy`) | Executável `agy` no `PATH` e login ativo ou chave `GEMINI_API_KEY`. ID do modelo opcional. |
 | OpenCode Zen | ID compatível com Chat Completions e chave `OPENCODE_API_KEY`. |
 | Gemini API | ID do modelo e chave `GEMINI_API_KEY`, com `GOOGLE_API_KEY` como alternativa. |

@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## Não lançado
+
+- Suporta o OpenCode CLI 2.x no Agente, no Revisor e no Decisor, além da 1.x. Na 2.x, o DepTriagem usa as chaves salvas com `opencode auth login` (lidas por `opencode auth export`), roda a consulta num servidor privado (`--standalone`) e passa o esforço como variante do modelo. Erros do provedor, como chave recusada ou limite de uso, aparecem com uma mensagem própria em vez de "OpenCode CLI indisponível".
+
 ## 0.13.2
 
 - Permite configurar o caminho dos executáveis de Claude Code, Codex, OpenCode e Antigravity (agy) em Configurações → Modelos de IA, com `--claude-path`, `--codex-path`, `--opencode-path`, `--agy-path` ou `DEPTRIAGEM_*_PATH`. Sem configuração, procura os locais conhecidos do npm antes do PATH. A recusa do OpenCode fora da linha 1.x informa a versão e o caminho encontrados.
