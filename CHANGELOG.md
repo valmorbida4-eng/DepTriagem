@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Não lançado
+## 0.13.3
 
 - Suporta o OpenCode CLI 2.x no Agente, no Revisor e no Decisor, além da 1.x. Na 2.x, o DepTriagem usa as chaves salvas com `opencode auth login` (lidas por `opencode auth export`), roda a consulta num servidor privado (`--standalone`) e passa o esforço como variante do modelo. Erros do provedor, como chave recusada ou limite de uso, aparecem com uma mensagem própria em vez de "OpenCode CLI indisponível".
 
