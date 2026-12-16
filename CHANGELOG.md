@@ -1,8 +1,9 @@
 # Histórico de versões
 
-## Não lançado
+## 0.13.2
 
 - Permite configurar o caminho dos executáveis de Claude Code, Codex, OpenCode e Antigravity (agy) em Configurações → Modelos de IA, com `--claude-path`, `--codex-path`, `--opencode-path`, `--agy-path` ou `DEPTRIAGEM_*_PATH`. Sem configuração, procura os locais conhecidos do npm antes do PATH. A recusa do OpenCode fora da linha 1.x informa a versão e o caminho encontrados.
+- Corrige a atualização de catálogos OSV que, no Windows, às vezes dava um catálogo já validado como falho porque o antivírus ainda segurava a pasta temporária do controle positivo (`ENOTEMPTY`). A remoção agora tenta de novo, e uma pasta temporária que sobrar não invalida a prova.
 
 ## 0.13.1
 
