@@ -101,7 +101,11 @@ async function positiveControl(source: Exclude<Source, "KEV">, db: string, tool:
       item.vulnerabilities?.some(record => !record.withdrawn && (record.id === advisory || record.aliases?.includes(advisory)))));
     if (!found) throw failure();
     return {advisory, scanner_version: tool.version, verified_at: new Date().toISOString()};
-  } finally { await rm(cwd, {recursive: true, force: true}); }
+  } finally {
+    // No Windows, antivírus e indexador seguram por instantes arquivos recém-gravados (ENOTEMPTY/EBUSY).
+    // A pasta é descartável: sobrar na pasta temporária do sistema não invalida a prova.
+    await rm(cwd, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}).catch(() => undefined);
+  }
 }
 
 async function syncOne(root: string, source: Source, tool?: Awaited<ReturnType<typeof scanner>>, progress?: ReportProgress): Promise<Snapshot> {
@@ -140,7 +144,7 @@ async function syncOne(root: string, source: Source, tool?: Awaited<ReturnType<t
       ...(control ? {positive_control: control} : {})};
     await atomicJson(join(root, `${source}.json`), meta);
     return meta;
-  } finally { await rm(temp, {recursive: true, force: true}); }
+  } finally { await rm(temp, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}); }
 }
 
 export async function syncCatalogs(directory?: string, only?: unknown, progress?: ReportProgress, scannerPath?: string): Promise<Record<string,

@@ -145,6 +145,7 @@ function handlers(): Record<string, Handler> {
         report: [{name: "Arquivos JSON", extensions: ["json"]}],
         text: [{name: "Texto", extensions: ["txt", "md"]}],
         scanner: process.platform === "win32" ? [{name: "Executável Windows", extensions: ["exe"]}] : [],
+        executable: process.platform === "win32" ? [{name: "Executável ou shim JavaScript", extensions: ["exe", "js"]}] : [],
         folder: [],
       };
       if (!Object.hasOwn(types, type) || !window) throw new Error("Tipo de arquivo inválido.");

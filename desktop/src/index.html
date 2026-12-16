@@ -268,6 +268,16 @@
       <div id="model-roles" class="columns model-role-grid"></div>
       <div class="actions"><button id="save-models" class="primary">Salvar modelos</button></div>
     </div>
+    <div class="card" aria-labelledby="tools-heading">
+      <h2 id="tools-heading">Execut&aacute;veis dos CLIs</h2>
+      <p class="muted">Informe o caminho absoluto do programa de cada CLI quando ele n&atilde;o estiver no PATH. Atalhos <code>.cmd</code> e <code>.ps1</code> n&atilde;o s&atilde;o executados; no Codex, use o <code>codex.js</code> do pacote npm.</p>
+      <div class="field-action"><label>Claude Code<input id="tool-claude" placeholder="Autom&aacute;tico: locais conhecidos e PATH" spellcheck="false" maxlength="1024"></label><button data-pick="executable" data-target="tool-claude">Selecionar&hellip;</button></div>
+      <div class="field-action"><label>Codex<input id="tool-codex" placeholder="Autom&aacute;tico: locais conhecidos e PATH" spellcheck="false" maxlength="1024"></label><button data-pick="executable" data-target="tool-codex">Selecionar&hellip;</button></div>
+      <div class="field-action"><label>OpenCode<input id="tool-opencode" placeholder="Autom&aacute;tico: locais conhecidos e PATH" spellcheck="false" maxlength="1024"></label><button data-pick="executable" data-target="tool-opencode">Selecionar&hellip;</button></div>
+      <div class="field-action"><label>Antigravity agy<input id="tool-agy" placeholder="Autom&aacute;tico: locais conhecidos e PATH" spellcheck="false" maxlength="1024"></label><button data-pick="executable" data-target="tool-agy">Selecionar&hellip;</button></div>
+      <div class="actions"><button id="save-tools" class="primary">Salvar caminhos</button></div>
+      <p id="tools-status" class="muted" role="status"></p>
+    </div>
     <template id="model-role">
       <fieldset>
         <legend></legend>
