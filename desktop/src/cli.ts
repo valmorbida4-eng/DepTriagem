@@ -9,7 +9,7 @@ import {catalogStatus, installScanner, syncCatalogs} from "./catalogs";
 import {deciderConfig, defaultChatSeconds} from "./launcher";
 import {mcpConfig, mcpTarget, serveMcp} from "./mcp";
 import {listModels, modelConfig, testModel, triageWithModel} from "./models";
-import {atomicJson, message, port, version} from "./system";
+import {atomicJson, message, port, setToolOverrides, version} from "./system";
 import {checkUpdate, fetchUpdate, lastInstall, launchVerifiedUpdate} from "./updates";
 import {migratePreviousProfile} from "./migration";
 import {startServer} from "./server";
@@ -39,6 +39,9 @@ Na análise, --decider é opcional e sugere uma fila para revisão dos resultado
 Use --agent-model, --reviewer-model, --agent-effort ou --reviewer-effort
 e --agent-port ou --reviewer-port
 para configurar cada papel e --allow-external para autorizar o resumo externo.
+Use --claude-path, --codex-path, --opencode-path e --agy-path para informar o caminho absoluto
+do executável de cada CLI de IA (também DEPTRIAGEM_CLAUDE_PATH, DEPTRIAGEM_CODEX_PATH,
+DEPTRIAGEM_OPENCODE_PATH e DEPTRIAGEM_AGY_PATH, ou Configurações → Modelos de IA).
 Use --progress para receber eventos de andamento em JSON no stderr.
 `;
 
@@ -59,9 +62,12 @@ export async function main(args: string[]) {
       threshold: {type: "string"}, note: {type: "string"},
       host: {type: "string"}, port: {type: "string"}, "new-token": {type: "boolean"}, monitor: {type: "boolean"},
       "allow-host": {type: "string", multiple: true},
+      "claude-path": {type: "string"}, "codex-path": {type: "string"}, "opencode-path": {type: "string"}, "agy-path": {type: "string"},
       kev: {type: "string"}, "max-kev-age": {type: "string"}, source: {type: "string"}, directory: {type: "string"},
     },
   });
+  setToolOverrides({claude: values["claude-path"], codex: values["codex-path"],
+    opencode: values["opencode-path"], agy: values["agy-path"]});
   const progress: ReportProgress | undefined = values.progress ? step => console.error(JSON.stringify(step)) : undefined;
   const print = (data: unknown) => { console.log(JSON.stringify(data, null, 2)); };
   if (values.version) { console.log(`deptriagem ${version}`); return 0; }

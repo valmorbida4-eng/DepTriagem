@@ -1,10 +1,10 @@
-import {access, mkdtemp, readFile, rm, stat, writeFile} from "node:fs/promises";
+import {mkdtemp, readFile, rm, stat, writeFile} from "node:fs/promises";
 import {spawn} from "node:child_process";
 import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {chat, externalDecider, LauncherResponseError, ModelExecutionError, triage, type Chat, type DeciderConfig} from "./launcher";
-import {port, resolveExecutable, run} from "./system";
+import {port, resolveExecutable, run, toolProgram} from "./system";
 
 export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini"] as const;
 export type Provider = typeof providers[number];
@@ -120,14 +120,6 @@ function isolatedEnv(cwd: string) {
     XDG_CACHE_HOME: join(cwd, "cache"), XDG_STATE_HOME: join(cwd, "state")};
 }
 
-async function openCodeProgram() {
-  if (process.platform === "win32" && process.env.APPDATA) {
-    const installed = join(process.env.APPDATA, "npm", "node_modules", "opencode-ai", "bin", "opencode.exe");
-    if (await access(installed).then(() => true, () => false)) return installed;
-  }
-  return process.platform === "win32" ? "opencode.exe" : "opencode";
-}
-
 const openCodeKeys: Record<string, string> = {
   openai: "OPENAI_API_KEY", anthropic: "ANTHROPIC_API_KEY", google: "GOOGLE_GENERATIVE_AI_API_KEY",
   opencode: "OPENCODE_API_KEY", "opencode-go": "OPENCODE_GO_API_KEY",
@@ -149,10 +141,13 @@ function connectedOpenCodeProviders(auth: Record<string, unknown>) {
 }
 
 async function openCodeSession(cwd: string, providers: string[], configured: Record<string, unknown> = {}) {
-  const program = await openCodeProgram();
+  const {program} = await toolProgram("opencode");
   const isolated = isolatedEnv(cwd);
   const installed = await run(program, ["--version"], {cwd, env: isolated, timeout: 15_000, limit: 8192});
-  if (installed.code || !/^v?1\./m.test(installed.output.toString())) throw new Error("Instale o OpenCode CLI 1.x.");
+  const found = installed.output.toString().trim().split(/\r?\n/)[0]?.slice(0, 40);
+  if (installed.code || !/^v?1\./m.test(installed.output.toString())) {
+    throw new Error(`Instale o OpenCode CLI 1.x. Encontrado: ${found || "versão desconhecida"} em ${program}.`);
+  }
   const auth = Object.fromEntries(providers.filter(provider => Object.hasOwn(configured, provider))
     .map(provider => [provider, configured[provider]]));
   const keys = Object.fromEntries(providers.filter(provider => Object.hasOwn(openCodeKeys, provider))
@@ -232,13 +227,9 @@ export function decideAnalysis(evidence: AnalysisDecisionEvidence, config: Decid
 }
 
 async function codexCommand(args: string[], env: NodeJS.ProcessEnv) {
-  if (process.platform === "win32" && process.env.APPDATA) {
-    const shim = join(process.env.APPDATA, "npm", "node_modules", "@openai", "codex", "bin", "codex.js");
-    if (await access(shim).then(() => true, () => false)) {
-      return {program: process.execPath, args: [shim, ...args], env: {...env, ELECTRON_RUN_AS_NODE: "1"}};
-    }
-  }
-  return {program: "codex", args, env};
+  const {program} = await toolProgram("codex");
+  if (/\.js$/i.test(program)) return {program: process.execPath, args: [program, ...args], env: {...env, ELECTRON_RUN_AS_NODE: "1"}};
+  return {program, args, env};
 }
 
 async function codexModels(cwd: string): Promise<ListedModel[]> {
@@ -331,7 +322,7 @@ async function claudeCliModels(): Promise<ListedModel[]> {
     "--setting-sources", "", "--permission-mode", "dontAsk", "--no-session-persistence",
     "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
   const id = "deptriagem-models";
-  const result = await run("claude", args, {cwd: tmpdir(), timeout: 20_000, limit: 512 * 1024,
+  const result = await run((await toolProgram("claude")).program, args, {cwd: tmpdir(), timeout: 20_000, limit: 512 * 1024,
     env: {...runtimeEnv(), CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR},
     input: JSON.stringify({type: "control_request", request_id: id, request: {subtype: "initialize"}}) + "\n",
   });
@@ -356,7 +347,7 @@ async function claudeCliModels(): Promise<ListedModel[]> {
 
 async function agyCliModels() {
   // The CLI can leave a Windows process holding its working directory briefly after exit.
-  const result = await run(process.platform === "win32" ? "agy.exe" : "agy", ["models"], {
+  const result = await run((await toolProgram("agy")).program, ["models"], {
     cwd: tmpdir(), env: runtimeEnv(), timeout: 20_000, limit: 512 * 1024,
   });
   if (result.code) {
@@ -451,7 +442,7 @@ async function runAgy(model: Model, prompt: string, cwd: string, timeout: number
     "--json-schema", JSON.stringify(responseSchema),
     ...(model.model ? ["--model", model.model] : []), ...(model.effort ? ["--effort", model.effort] : [])];
   const input = JSON.stringify({event: "user", message: {content: prompt}}) + "\n";
-  const result = await run(process.platform === "win32" ? "agy.exe" : "agy", args, {cwd: tmpdir(), timeout, limit: 256 * 1024,
+  const result = await run((await toolProgram("agy")).program, args, {cwd: tmpdir(), timeout, limit: 256 * 1024,
     input, env: {...isolatedEnv(cwd), GEMINI_API_KEY: key}});
   const output = result.output.toString();
   if (result.code) throw cliExecutionError("Antigravity CLI", result.diagnostics + output, Boolean(key));
@@ -473,7 +464,7 @@ async function runAgent(model: Model, prompt: string, key: string | undefined, r
     const modelArgs = model.model ? ["--model", model.model] : [];
     if (model.provider === "claude") {
       const env = runtimeEnv();
-      const result = await run("claude", [...(key ? ["--bare"] : []), "--safe-mode", "--print", "--tools", "", "--strict-mcp-config",
+      const result = await run((await toolProgram("claude")).program, [...(key ? ["--bare"] : []), "--safe-mode", "--print", "--tools", "", "--strict-mcp-config",
         "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--permission-mode", "dontAsk",
         "--no-session-persistence", "--output-format", "json", ...modelArgs,
         ...(model.effort ? ["--effort", model.effort] : [])], {

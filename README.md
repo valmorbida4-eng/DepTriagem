@@ -86,6 +86,14 @@ janela e funcionam offline. Em **Configurações → Preferências**, use
 - **Configurações → Modelos de IA:** escolha modelo e esforço, cadastre chaves
   de sessão, teste com dados fictícios e salve Agente, Revisor e Decisor.
   A configuração do Decisor serve à análise e à triagem.
+- **Executáveis dos CLIs:** em **Configurações → Modelos de IA**, informe o caminho
+  absoluto de Claude Code, Codex, OpenCode e Antigravity (agy) quando o programa
+  não estiver no PATH, e use **Salvar caminhos** para conferir o resultado. A
+  linha de comando aceita `--claude-path`, `--codex-path`, `--opencode-path` e
+  `--agy-path`, e o ambiente aceita `DEPTRIAGEM_CLAUDE_PATH`,
+  `DEPTRIAGEM_CODEX_PATH`, `DEPTRIAGEM_OPENCODE_PATH` e `DEPTRIAGEM_AGY_PATH`.
+  Sem configuração, o DepTriagem procura nos locais conhecidos de instalação e
+  no PATH. Atalhos `.cmd` e `.ps1` não são executados.
 - **Buscar modelos** aparece junto ao campo de ID nas configurações.
   A busca usa o catálogo das CLIs de Codex, OpenCode, Claude Code
   e Antigravity. Com uma chave configurada para Claude ou Antigravity, o

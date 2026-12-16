@@ -3,6 +3,14 @@ const {test} = require("node:test");
 const {mkdtemp, writeFile, mkdir, rm} = require("node:fs/promises");
 const {tmpdir} = require("node:os");
 const {join} = require("node:path");
+// Os CLIs são simulados por t.mock.method(system, "run"); arquivos falsos tornam a resolução independente da máquina.
+const fakeTools = require("node:fs").mkdtempSync(join(tmpdir(), "deptriagem-fake-tools-"));
+for (const tool of ["claude", "codex", "opencode", "agy"]) {
+  const fake = join(fakeTools, tool + ".exe");
+  require("node:fs").writeFileSync(fake, "");
+  process.env[`DEPTRIAGEM_${tool.toUpperCase()}_PATH`] = fake;
+}
+process.on("exit", () => require("node:fs").rmSync(fakeTools, {recursive: true, force: true}));
 const system = require("../../build/electron/system");
 const {modelGuidance, modelPlan, setCredential, credentialStatus, testModel, listModels, triageWithModel} = require("../../build/electron/models");
 

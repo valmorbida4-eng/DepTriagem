@@ -26,3 +26,13 @@ A alternativa no terminal é usar as variáveis de ambiente. Claude Code
 exige uma chave Anthropic no modo isolado escolhido. Codex CLI usa sua
 autenticação própria. O relatório registra o provedor e o estado de cada
 papel mais os identificadores de verificações sugeridas.
+
+Os executáveis dos CLIs (Claude Code, Codex, OpenCode e Antigravity)
+são resolvidos por uma função única, nesta ordem: opção da CLI
+(`--claude-path` etc.), Configurações, variável `DEPTRIAGEM_<FERRAMENTA>_PATH`,
+locais conhecidos de instalação e, por último, o PATH. Um caminho configurado
+precisa ser absoluto e existir como arquivo; se estiver errado, o erro é
+informado em vez de cair para a próxima fonte. O DepTriagem recusa executar
+atalhos `.cmd` e `.ps1` do npm, porque rodá-los exige um shell e abriria
+espaço para injeção de comandos. O único script aceito é o `codex.js`, rodado
+pelo Node embutido do Electron, sem shell.

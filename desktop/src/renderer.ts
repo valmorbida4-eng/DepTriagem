@@ -189,6 +189,19 @@ act("save-preferences", async () => {
   setStatus("Prefer\u00eancias salvas.");
 });
 
+const cliTools = ["claude", "codex", "opencode", "agy"] as const;
+const toolLabels: Record<string, string> = {claude: "Claude Code", codex: "Codex", opencode: "OpenCode", agy: "Antigravity agy"};
+const toolSources: Record<string, string> = {cli: "linha de comando", settings: "Configura\u00e7\u00f5es", env: "vari\u00e1vel de ambiente",
+  known: "local conhecido", path: "PATH"};
+act("save-tools", async () => {
+  await invoke("app:settings", {tools: Object.fromEntries(cliTools.map(tool => [tool, value("tool-" + tool)]))});
+  const status = await invoke<{tool: string; program?: string; source?: string; error?: string}[]>("tools:status");
+  const lines = status.map(item => item.error ? `${toolLabels[item.tool]}: ${item.error}`
+    : `${toolLabels[item.tool]}: ${item.program} (${toolSources[item.source!] ?? item.source})`);
+  setText("tools-status", lines.join("\n"));
+  field("tools-status").style.whiteSpace = "pre-wrap";
+  setStatus("Caminhos dos CLIs salvos.");
+});
 const settingsInput = () => ({catalog_dir: value("catalog-path"), scanner: value("scanner-path")});
 const chatInput = () => ({port: numeric("chat-port"), model: value("chat-alias"), seconds: numeric("chat-timeout")});
 type ModelRole = "agent" | "reviewer";
@@ -1435,13 +1448,15 @@ function applyWebMode() {
   for (const id of ["project-folder", "review-osv", "review-kev", "mcp-folder", "mcp-workspace"]) {
     field<HTMLInputElement>(id).placeholder = "Caminho absoluto no servidor";
   }
+  for (const tool of cliTools) field<HTMLInputElement>("tool-" + tool).placeholder = "Autom\u00e1tico ou caminho absoluto no servidor";
   setText("monitor-platform-note", "No modo servidor, o agendamento executa enquanto o servidor estiver ativo com --monitor.");
 }
 
 async function initialize() {
   const state = await invoke<{version: string; dark: boolean; platform: string; mode?: string; modelEfforts?: Record<string, string[]>; modelListings?: string[]; settings: {theme?: string; catalog_dir?: string;
     scanner?: string; reports_dir?: string; models?: ModelChoices; launcher_models?: Partial<Record<Role, string>>;
-    triage_decider?: DeciderChoice; launcher_reviewer?: {model?: string; port?: number}; update_check?: boolean}}>("app:state");
+    triage_decider?: DeciderChoice; launcher_reviewer?: {model?: string; port?: number}; update_check?: boolean;
+    tools?: Record<string, string>}}>("app:state");
   setText("version", "· v" + state.version);
   webMode = state.mode === "web";
   if (webMode) applyWebMode();
@@ -1471,6 +1486,7 @@ async function initialize() {
   field<HTMLInputElement>("catalog-path").value = state.settings.catalog_dir || "";
   field<HTMLInputElement>("scanner-path").value = state.settings.scanner || "";
   field<HTMLInputElement>("reports-path").value = state.settings.reports_dir || "";
+  for (const tool of cliTools) field<HTMLInputElement>("tool-" + tool).value = state.settings.tools?.[tool] || "";
   const decider = state.settings.triage_decider;
   if (decider && (["launcher", "systemone", "chat"].includes(decider.mode) || deciderUsesModel(decider.mode))) {
     savedDecider = decider;

@@ -31,6 +31,11 @@ export async function atomicJson(path: string, value: unknown) {
   } finally { await rm(staging, {force: true}); }
 }
 
+export const cliTools = ["claude", "codex", "opencode", "agy"] as const;
+export type CliTool = typeof cliTools[number];
+const toolNames: Record<CliTool, string> = {claude: "Claude Code CLI", codex: "Codex CLI",
+  opencode: "OpenCode CLI", agy: "Antigravity CLI (agy)"};
+
 export interface Settings {
   catalog_dir?: string;
   scanner?: string;
@@ -41,6 +46,7 @@ export interface Settings {
   update_check?: boolean;
   models?: ModelPlan;
   triage_decider?: DeciderConfig;
+  tools?: Partial<Record<CliTool, string>>;
 }
 const settingsPath = join(dataDir, "settings.json");
 export async function settings(): Promise<Settings> {
@@ -82,6 +88,54 @@ export async function resolveExecutable(program: string, env = process.env, cwd?
     if (await access(physical, constants.X_OK).then(() => true, () => false)) return candidate;
   }
   throw new Error(`Não foi possível localizar ${program} nas pastas absolutas do PATH.`);
+}
+
+let toolOverrides: Partial<Record<CliTool, string>> = {};
+/** Caminhos informados pela linha de comando (--claude-path etc.); têm prioridade sobre as configurações. */
+export function setToolOverrides(map: Partial<Record<CliTool, string | undefined>>) {
+  toolOverrides = Object.fromEntries(cliTools.flatMap(tool => map[tool]?.trim() ? [[tool, map[tool]!.trim()]] : []));
+}
+
+async function isFile(path: string) {
+  return (await stat(path).catch(() => undefined))?.isFile() ?? false;
+}
+
+function knownToolPaths(tool: CliTool) {
+  const windows = process.platform === "win32";
+  const {APPDATA: appData, LOCALAPPDATA: localAppData} = process.env;
+  const npm = (...parts: string[]) => join(appData!, "npm", "node_modules", ...parts);
+  const candidates: string[] = [];
+  if (windows && appData) {
+    if (tool === "opencode") candidates.push(npm("opencode-ai", "bin", "opencode.exe"), npm("@opencode", "cli", "bin", "opencode.exe"));
+    if (tool === "claude") candidates.push(npm("@anthropic-ai", "claude-code", "bin", "claude.exe"));
+    if (tool === "codex") candidates.push(npm("@openai", "codex", "bin", "codex.js"));
+  }
+  if (windows && localAppData && tool === "agy") candidates.push(join(localAppData, "agy", "bin", "agy.exe"));
+  if (tool === "claude") candidates.push(join(homedir(), ".local", "bin", windows ? "claude.exe" : "claude"));
+  return candidates;
+}
+
+/** Resolve o executável de um CLI de IA: opção da CLI, Configurações, variável de ambiente, locais conhecidos e PATH. */
+export async function toolProgram(tool: CliTool): Promise<{program: string; source: "cli" | "settings" | "env" | "known" | "path"}> {
+  const name = toolNames[tool];
+  const configured: [string | undefined, "cli" | "settings" | "env"][] = [
+    [toolOverrides[tool], "cli"], [(await settings()).tools?.[tool], "settings"],
+    [process.env[`DEPTRIAGEM_${tool.toUpperCase()}_PATH`], "env"],
+  ];
+  for (const [raw, source] of configured) {
+    const path = typeof raw === "string" ? raw.trim() : "";
+    if (!path) continue;
+    if (!isAbsolute(path)) throw new Error(`O caminho do ${name} precisa ser absoluto: ${path}`);
+    if (!await isFile(path)) throw new Error(`O caminho configurado para o ${name} não existe: ${path}`);
+    return {program: path, source};
+  }
+  for (const candidate of knownToolPaths(tool)) if (await isFile(candidate)) return {program: candidate, source: "known"};
+  const simple = process.platform === "win32" && (tool === "opencode" || tool === "agy") ? tool + ".exe" : tool;
+  try { return {program: await resolveExecutable(simple), source: "path"}; }
+  catch {
+    throw new Error(`Não foi possível localizar o ${name}. Informe o caminho em Configurações → Modelos de IA → ` +
+      `Executáveis dos CLIs, com --${tool}-path ou com DEPTRIAGEM_${tool.toUpperCase()}_PATH.`);
+  }
 }
 
 export async function run(program: string, args: string[], options: RunOptions = {}) {
