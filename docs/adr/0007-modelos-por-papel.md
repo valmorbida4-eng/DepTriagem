@@ -36,3 +36,14 @@ informado em vez de cair para a próxima fonte. O DepTriagem recusa executar
 atalhos `.cmd` e `.ps1` do npm, porque rodá-los exige um shell e abriria
 espaço para injeção de comandos. O único script aceito é o `codex.js`, rodado
 pelo Node embutido do Electron, sem shell.
+
+O OpenCode CLI é aceito nas linhas 1.x e 2.x, identificadas pelo `--version`.
+Nas duas, a execução roda numa pasta temporária isolada, com permissões
+negadas, sem MCP nem plugins, e recebe só a credencial do provedor escolhido.
+Na 1.x, as credenciais vêm do `auth.json` por `OPENCODE_AUTH_CONTENT`, com
+`run --pure` e `--variant`. A 2.x guarda as credenciais no próprio banco e
+ignora `OPENCODE_AUTH_CONTENT`: o DepTriagem lê as chaves ativas com
+`opencode auth export --standalone`, sem a configuração do usuário, e passa a
+do provedor escolhido em `OPENCODE_CONFIG_CONTENT`. A consulta usa
+`run --standalone`, que não depende do serviço em segundo plano, e o esforço
+vai como `provedor/modelo#variante`. Conexões OAuth da 2.x não são repassadas.

@@ -118,9 +118,9 @@ test("a recusa de versão do OpenCode informa a versão e o caminho encontrados"
   // No Windows não há como criar um .exe falso portátil; o processo é simulado e o caminho resolvido é verificado.
   t.mock.method(system, "run", async (program, args) => {
     calls.push({program, args});
-    return {code: 0, output: Buffer.from("2.5.1\n"), diagnostics: ""};
+    return {code: 0, output: Buffer.from("opencode v3.0.0\n"), diagnostics: ""};
   });
   await assert.rejects(models.listModels("opencode-cli"),
-    error => error.message === `Instale o OpenCode CLI 1.x. Encontrado: 2.5.1 em ${fake}.`);
+    error => error.message === `Instale o OpenCode CLI 1.x ou 2.x. Encontrado: opencode v3.0.0 em ${fake}.`);
   assert.deepEqual(calls[0], {program: fake, args: ["--version"]});
 });

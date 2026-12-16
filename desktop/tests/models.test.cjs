@@ -212,6 +212,62 @@ test("o catálogo OpenCode inclui conexões por chave e mantém provedores após
     ["groq/example", "zenmux/example", "openrouter/~example/latest", "custom/example"]);
 });
 
+test("OpenCode 2.x usa servidor privado, modelo#variante e só a chave do provedor escolhido", async t => {
+  const runs = [];
+  const exported = [
+    {integrationID: "fireworks-ai", active: true, value: {type: "key", key: "fake-fireworks"}},
+    {integrationID: "anthropic", active: true, value: {type: "key", key: "fake-anthropic"}},
+    {integrationID: "openrouter", active: false, value: {type: "key", key: "fake-inativa"}},
+    {integrationID: "github-copilot", active: true, value: {type: "oauth", access: "fake-oauth"}},
+  ];
+  const checks = {checks: ["review_lockfiles"]};
+  t.mock.method(system, "run", async (program, args, options) => {
+    runs.push({program, args, options});
+    const output = args[0] === "--version" ? "opencode v2.5.1\n"
+      : args[0] === "auth" ? JSON.stringify(exported)
+      : args[0] === "models" ? "anthropic/example\nfireworks-ai/accounts/fireworks/models/example\nopenrouter/example\n"
+      : JSON.stringify({type: "text", part: {text: JSON.stringify(checks)}});
+    return {code: 0, output: Buffer.from(output), diagnostics: ""};
+  });
+  const model = "fireworks-ai/accounts/fireworks/models/example";
+  assert.equal((await testModel({provider: "opencode-cli", model, effort: "high"})).status, "connected");
+  const [, exportRun, run] = runs;
+  assert.deepEqual(exportRun.args, ["auth", "export", "--standalone"]);
+  assert.notEqual(exportRun.options.env.HOME ?? exportRun.options.env.USERPROFILE, exportRun.options.cwd);
+  assert.deepEqual(JSON.parse(exportRun.options.env.OPENCODE_CONFIG_CONTENT), {permission: {"*": "deny"}, mcp: {}, plugin: []});
+  assert.equal(run.args[0], "run");
+  assert.ok(run.args.includes("--standalone") && !run.args.includes("--pure") && !run.args.includes("--variant"));
+  assert.equal(run.args[run.args.indexOf("--model") + 1], model + "#high");
+  assert.equal(run.options.env.OPENCODE_AUTH_CONTENT, undefined);
+  assert.equal(run.options.env.HOME, run.options.cwd);
+  const config = JSON.parse(run.options.env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual(config.provider, {"fireworks-ai": {options: {apiKey: "fake-fireworks"}}});
+  assert.deepEqual(config.permission, {"*": "deny"});
+
+  runs.length = 0;
+  const listed = await listModels("opencode-cli");
+  const listing = runs.find(item => item.args[0] === "models");
+  assert.deepEqual(listing.args, ["models", "--standalone"]);
+  assert.deepEqual(Object.keys(JSON.parse(listing.options.env.OPENCODE_CONFIG_CONTENT).provider).sort(), ["anthropic", "fireworks-ai"]);
+  assert.deepEqual(listed.models.map(item => item.id), ["anthropic/example", model, "openrouter/example"]);
+});
+
+test("OpenCode 2.x informa o motivo do erro do provedor", async t => {
+  t.mock.method(system, "run", async (_program, args) => {
+    if (args[0] === "--version") return {code: 0, output: Buffer.from("opencode v2.5.1"), diagnostics: ""};
+    if (args[0] === "auth") return {code: 0, output: Buffer.from(JSON.stringify([
+      {integrationID: "anthropic", active: true, value: {type: "key", key: "fake-anthropic"}}])), diagnostics: ""};
+    return {code: 1, diagnostics: "", output: Buffer.from([
+      JSON.stringify({type: "step_start"}),
+      JSON.stringify({type: "error", error: {type: "provider.auth", message: "invalid x-api-key", status: 401}}),
+    ].join("\n"))};
+  });
+  const result = await triageWithModel("Relato fictício", {mode: "opencode", model: "anthropic/example"}, undefined, undefined, true);
+  assert.equal(result.reason, "decider_unavailable");
+  assert.match(result.detail, /OpenCode CLI recusou a chave/);
+  assert.doesNotMatch(result.detail, /fake-anthropic/);
+});
+
 test("o Decisor relata login expirado do Claude sem expor a saída do processo", async t => {
   const prior = process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
