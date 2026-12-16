@@ -6,7 +6,7 @@ import {account, analyze, readRelato, repositories, review, type AnalyzeInput} f
 import {catalogStatus, installScanner, scanner, syncCatalogs} from "./catalogs";
 import {control, deciderConfig, health, localModels, reviewerChat, roles, watchLauncher, type Role, type Chat} from "./launcher";
 import {credentialStatus, decideAnalysis, deciderProvider, listModels, modelConfig, modelEfforts, modelListings, modelPlan, setCredential, testModel, triageWithModel, type Provider} from "./models";
-import {atomicJson, dataDir, json, port, run, saveSettings, settings, version, type Settings} from "./system";
+import {atomicJson, cliTools, dataDir, json, message, port, run, saveSettings, settings, toolProgram, version, type Settings} from "./system";
 import {monitorStatus, runMonitor, saveMonitor} from "./monitor";
 import type {MonitorRun} from "./monitor-types";
 import {mcpConfig, mcpConnection, mcpTarget, testMcp} from "./mcp";
@@ -16,7 +16,7 @@ export const channels = [
   "app:state", "app:settings", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
   "monitor:status", "monitor:save", "monitor:run", "monitor:open-report",
   "manual:open", "diagnostics:copy",
-  "model:credentials", "model:credential", "model:test", "model:list",
+  "tools:status", "model:credentials", "model:credential", "model:test", "model:list",
   "launcher:reviewer-models",
   "mcp:destination", "mcp:preview", "mcp:copy", "mcp:test", "mcp:open-location", "mcp:connection",
   "github:configured", "github:account", "github:repositories", "github:login", "project:analyze", "project:review",
@@ -205,8 +205,25 @@ export function sharedHandlers(host: Host) {
           return /^m_[a-f0-9]{16}$/.test(id) ? [[role, id]] : [];
         }));
       }
+      if (value.tools && typeof value.tools === "object" && !Array.isArray(value.tools)) {
+        const input = value.tools as Input;
+        const tools = {...(await settings()).tools};
+        for (const tool of cliTools) {
+          if (!Object.hasOwn(input, tool)) continue;
+          const path = string(input[tool]).trim();
+          if (!path) delete tools[tool];
+          else if (path.length > 1024 || /[\x00-\x1f\x7f]/.test(path) || !isAbsolute(path)) {
+            throw new Error(`Informe um caminho absoluto válido para o executável de ${tool}.`);
+          } else tools[tool] = path;
+        }
+        patch.tools = tools;
+      }
       return saveSettings(patch);
     },
+    "tools:status": async () => Promise.all(cliTools.map(async tool => {
+      try { return {tool, ...await toolProgram(tool)}; }
+      catch (error) { return {tool, error: message(error)}; }
+    })),
     "model:credentials": () => credentialStatus(credentials),
     "model:list": (value: Input) => listModels(string(value.provider) as Provider, {...credentials}),
     "launcher:reviewer-models": async (value: Input) => ({

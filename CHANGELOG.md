@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## Não lançado
+
+- Permite configurar o caminho dos executáveis de Claude Code, Codex, OpenCode e Antigravity (agy) em Configurações → Modelos de IA, com `--claude-path`, `--codex-path`, `--opencode-path`, `--agy-path` ou `DEPTRIAGEM_*_PATH`. Sem configuração, procura os locais conhecidos do npm antes do PATH. A recusa do OpenCode fora da linha 1.x informa a versão e o caminho encontrados.
+
 ## 0.13.1
 
 - Corrige a atualização dos catálogos OSV no app instalado pelo MSIX: o controle positivo roda numa pasta temporária do sistema, e a falha mostra o motivo dado pelo scanner.
