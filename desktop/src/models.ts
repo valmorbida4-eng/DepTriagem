@@ -34,11 +34,13 @@ type Check = keyof typeof checks;
 const schema = {type: "object", required: ["checks"], additionalProperties: false, properties: {
   checks: {type: "array", items: {type: "string", enum: Object.keys(checks)}},
 }};
-const envKeys: Partial<Record<Provider, string>> = {
-  openai: "OPENAI_API_KEY", opencode: "OPENCODE_API_KEY", gemini: "GEMINI_API_KEY",
-  anthropic: "ANTHROPIC_API_KEY", openrouter: compatProviders.openrouter.env, fireworks: compatProviders.fireworks.env,
-  groq: compatProviders.groq.env, zenmux: compatProviders.zenmux.env,
+/** Variáveis de ambiente por provedor de API; a primeira é a exibida nas mensagens. */
+export const envKeyNames: Partial<Record<Provider, string[]>> = {
+  anthropic: ["ANTHROPIC_API_KEY"], openai: ["OPENAI_API_KEY"], gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  opencode: ["OPENCODE_API_KEY"], openrouter: [compatProviders.openrouter.env], fireworks: [compatProviders.fireworks.env],
+  groq: [compatProviders.groq.env], zenmux: [compatProviders.zenmux.env],
 };
+const envKeys: Partial<Record<Provider, string>> = Object.fromEntries(Object.entries(envKeyNames).map(([id, names]) => [id, names![0]]));
 const apiLabels: Partial<Record<Provider, string>> = {anthropic: "Anthropic API", openai: "OpenAI API", gemini: "Gemini API",
   opencode: "OpenCode Zen API", ...Object.fromEntries(Object.entries(compatProviders).map(([id, item]) => [id, item.label]))};
 const isCompat = (provider: Provider): provider is CompatProvider => Object.hasOwn(compatProviders, provider);
@@ -67,9 +69,8 @@ export function modelPlan(value: unknown): ModelPlan {
 }
 
 function credential(provider: Provider, credentials: Credentials) {
-  const key = envKeys[provider];
-  return key ? credentials[provider] || process.env[key] ||
-    (provider === "gemini" ? process.env.GOOGLE_API_KEY : undefined) : undefined;
+  const names = envKeyNames[provider];
+  return names ? credentials[provider] || names.map(name => process.env[name]).find(Boolean) : undefined;
 }
 
 /** Os CLIs nunca recebem chave salva: só a variável de ambiente do processo. */
@@ -463,7 +464,7 @@ export async function listModels(provider: Provider, credentials: Credentials = 
 
 function cliExecutionError(provider: string, diagnostic: string, apiKey: boolean) {
   if (/failed to authenticate|authentication required|not logged in|sign in|oauth session expired|invalid.*api.key|unauthorized/i.test(diagnostic)) {
-    return new ModelExecutionError(apiKey ? `O ${provider} recusou a chave. Confira a credencial da sessão.`
+    return new ModelExecutionError(apiKey ? `O ${provider} recusou a chave da variável de ambiente.`
       : `A sessão do ${provider} está indisponível ou expirada. Renove o login na CLI e teste novamente.`);
   }
   if (/invalid model selection|model.*(?:not found|not available|not recognized|unsupported|invalid)|(?:invalid|unsupported).*effort/i.test(diagnostic)) {

@@ -1,4 +1,4 @@
-import {apiProviders, type Credentials, type Provider} from "./models";
+import {apiProviders, envKeyNames, type Credentials, type Provider} from "./models";
 import type {Secrets} from "./handlers";
 import {atomicJson, json} from "./system";
 
@@ -6,12 +6,6 @@ export type KeyArea = "analysis" | "decider";
 export type KeyState = "saved" | "session" | "env" | "missing";
 export const keyAreas: readonly KeyArea[] = ["analysis", "decider"];
 type Stored = {version: 1} & Record<KeyArea, Partial<Record<Provider, string>>>;
-
-const envNames: Partial<Record<Provider, string[]>> = {
-  anthropic: ["ANTHROPIC_API_KEY"], openai: ["OPENAI_API_KEY"], gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-  opencode: ["OPENCODE_API_KEY"], openrouter: ["OPENROUTER_API_KEY"], fireworks: ["FIREWORKS_API_KEY"],
-  groq: ["GROQ_API_KEY"], zenmux: ["ZENMUX_API_KEY"],
-};
 
 export function keyArea(value: unknown): KeyArea {
   if (typeof value !== "string" || !keyAreas.includes(value as KeyArea)) throw new Error("Área de chave inválida.");
@@ -28,8 +22,13 @@ export function keyStore(file: string, secrets?: Secrets) {
     writing = next.catch(() => undefined);
     return next;
   };
-  async function load(): Promise<Stored> {
-    const value = await json<Partial<Stored>>(file).catch(() => undefined);
+  async function load(strict = false): Promise<Stored> {
+    let value: Partial<Stored> | undefined;
+    try { value = await json<Partial<Stored>>(file); }
+    catch (error) {
+      // Só arquivo ausente ou JSON inválido contam como cofre vazio; EBUSY/EPERM/EACCES não podem levar a regravar e apagar chaves.
+      if (strict && (error as NodeJS.ErrnoException)?.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    }
     const clean = (area: unknown) => (area && typeof area === "object" && !Array.isArray(area) ? area : {}) as Stored[KeyArea];
     return {version: 1, analysis: clean(value?.analysis), decider: clean(value?.decider)};
   }
@@ -51,7 +50,7 @@ export function keyStore(file: string, secrets?: Secrets) {
     const present = await keys(area);
     return Object.fromEntries(apiProviders.map(provider => {
       const state: KeyState = present[provider] ? protectedStore() ? "saved" : "session"
-        : envNames[provider]?.some(name => process.env[name]) ? "env" : "missing";
+        : envKeyNames[provider]?.some(name => process.env[name]) ? "env" : "missing";
       return [provider, state];
     })) as Record<string, KeyState>;
   }
@@ -63,15 +62,14 @@ export function keyStore(file: string, secrets?: Secrets) {
         throw new Error("Credencial inválida.");
       }
       if (!protectedStore()) { memory[area][provider] = key; return; }
-      const stored = await load();
+      const stored = await load(true);
       stored[area][provider] = secrets!.encrypt(key);
       await atomicJson(file, stored, 0o600);
     }),
     remove: (area: KeyArea, provider: Provider) => serialize(async () => {
       if (!validProvider(provider)) throw new Error("Credencial inválida.");
       delete memory[area][provider];
-      if (!protectedStore()) return;
-      const stored = await load();
+      const stored = await load(true);
       if (!Object.hasOwn(stored[area], provider)) return;
       delete stored[area][provider];
       await atomicJson(file, stored, 0o600);

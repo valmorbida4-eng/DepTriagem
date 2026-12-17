@@ -300,7 +300,7 @@ test("OpenCode CLI e Antigravity CLI usam sessões isoladas e parâmetros de esf
   const priorGemini = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = "fake-agy";
   t.after(() => { if (priorGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = priorGemini; });
-  assert.equal((await testModel({provider: "agy", model: "gemini-example", effort: "medium"}, {gemini: "fake-saved-gemini"})).status, "connected");
+  assert.equal((await testModel({provider: "agy", model: "gemini-example", effort: "medium"}, {gemini: "fake-saved-gemini", agy: "fake-saved-gemini"})).status, "connected");
   const [, openCode, agy] = runs;
   assert.deepEqual(JSON.parse(openCode.options.env.OPENCODE_AUTH_CONTENT), {openai: {type: "api", key: "fake-openai"}});
   assert.deepEqual(JSON.parse(openCode.options.env.OPENCODE_PERMISSION), {"*": "deny"});
@@ -509,7 +509,7 @@ test("Claude Code não recebe chave salva", async t => {
     runs.push({args, options});
     return {code: 0, diagnostics: "", output: Buffer.from(JSON.stringify({result: JSON.stringify({checks: ["review_lockfiles"]})}))};
   });
-  const result = await testModel({provider: "claude"}, {anthropic: "fake-saved"});
+  const result = await testModel({provider: "claude"}, {anthropic: "fake-saved", claude: "fake-saved"});
   assert.equal(result.status, "connected");
   assert.equal(runs[0].args.includes("--bare"), false);
   assert.doesNotMatch(JSON.stringify(runs[0].options.env), /fake-saved/);

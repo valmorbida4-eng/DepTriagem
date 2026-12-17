@@ -352,3 +352,41 @@ test("análise separa chave dos modelos e do Decisor", async t => {
   assert.ok(calls.some(call => call.routing));
   assert.deepEqual(calls.filter(call => call.routing).map(call => call.auth), calls.filter(call => call.routing).map(() => "Bearer fake-decider"));
 });
+
+test("cofre não regrava por cima quando a leitura falha, e remove sem proteção", async t => {
+  const fs = require("node:fs/promises");
+  const {join} = require("node:path");
+  const {tmpdir} = require("node:os");
+  const system = require("../../build/electron/system");
+  const {keyStore} = require("../../build/electron/key-store");
+  const folder = await fs.mkdtemp(join(tmpdir(), "deptriagem-keys-"));
+  t.after(() => fs.rm(folder, {recursive: true, force: true}));
+  const file = join(folder, "api-keys.json");
+  const on = {available: () => true, encrypt: text => "enc:" + text, decrypt: text => text.slice(4)};
+  await keyStore(file, on).save("analysis", "groq", "fake-k1");
+  const before = await fs.readFile(file, "utf8");
+  const original = system.json;
+  const mocked = t.mock.method(system, "json", async () => { throw Object.assign(new Error("busy"), {code: "EBUSY"}); });
+  await assert.rejects(keyStore(file, on).save("decider", "openai", "fake-k2"), /busy/);
+  await assert.rejects(keyStore(file, on).remove("analysis", "groq"), /busy/);
+  mocked.mock.restore();
+  assert.equal(await fs.readFile(file, "utf8"), before);
+  const off = keyStore(file, {...on, available: () => false});
+  await off.remove("analysis", "groq");
+  assert.doesNotMatch(await fs.readFile(file, "utf8"), /groq/);
+  assert.equal(typeof original, "function");
+});
+
+test("handlers separam as áreas de chave e rejeitam área desconhecida", async () => {
+  const handlers = require("../../build/electron/handlers");
+  const h = handlers.sharedHandlers({mode: "web", packaged: false, dark: () => false});
+  for (const name of ["OPENROUTER_API_KEY", "GROQ_API_KEY"]) delete process.env[name];
+  assert.equal((await h["model:credential"]({area: "decider", provider: "openrouter", key: "fake-k1"})).openrouter, "session");
+  assert.equal((await h["model:credentials"]({area: "analysis"})).openrouter, "missing");
+  assert.equal((await h["model:credentials"]({area: "decider"})).openrouter, "session");
+  assert.equal((await h["model:credential"]({area: "analysis", provider: "groq", key: "fake-k2"})).groq, "session");
+  assert.equal((await h["model:credentials"]({area: "decider"})).groq, "missing");
+  assert.doesNotMatch(JSON.stringify(await h["model:credentials"]({area: "decider"})), /fake-k/);
+  await assert.rejects(h["model:credentials"]({area: "outra"}), /Área de chave inválida/);
+  await assert.rejects(h["model:credential"]({area: "outra", provider: "groq", key: "fake-k3"}), /Área de chave inválida/);
+});

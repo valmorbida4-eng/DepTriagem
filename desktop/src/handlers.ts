@@ -226,7 +226,7 @@ export function sharedHandlers(host: Host) {
       try { return {tool, ...await toolProgram(tool)}; }
       catch (error) { return {tool, error: message(error)}; }
     })),
-    "model:credentials": (value: Input) => keys.status(keyArea(value.area)),
+    "model:credentials": async (value: Input) => keys.status(keyArea(value.area)),
     "model:list": async (value: Input) => listModels(string(value.provider) as Provider, await keys.keys("analysis")),
     "launcher:reviewer-models": async (value: Input) => ({
       source: "Servidor do Revisor local",
