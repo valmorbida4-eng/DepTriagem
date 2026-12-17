@@ -239,7 +239,7 @@ const providerHelp: Record<string, string> = {
   launcher: "Defina o modelo e a porta na aba Launcher.",
   codex: "Usa o login ou a chave j\u00e1 configurados no Codex CLI. ID do modelo opcional.",
   claude: "Usa o login ou a chave j\u00e1 configurados no Claude Code CLI. ID do modelo opcional.",
-  "opencode-cli": "Requer OpenCode CLI 1.x ou 2.x. Informe provedor/modelo e configure a credencial do provedor no CLI ou no ambiente.",
+  "opencode-cli": "Usa o login ou a chave j\u00e1 configurados no OpenCode CLI. Informe provedor/modelo (OpenCode CLI 1.x ou 2.x).",
   agy: "Usa o login ou a chave j\u00e1 configurados no Antigravity CLI. ID do modelo opcional.",
 };
 // R\u00f3tulo e vari\u00e1vel de ambiente de cada API; o texto de ajuda sai desta tabela.
@@ -262,13 +262,29 @@ let availableKeys: Record<KeyArea, Record<string, KeyState>> = {analysis: {}, de
 let apiProviders: string[] = [];
 const isApi = (provider: string) => apiProviders.includes(provider);
 const keyLine = (area: KeyArea, provider: string) =>
-  isApi(provider) ? " " + keyStateText[availableKeys[area][provider] ?? "missing"] + "." : "";
+  !isApi(provider) || keysFailed ? "" : " " + keyStateText[availableKeys[area][provider] ?? "missing"] + ".";
+const catalogKey = (area: KeyArea, provider: string) => area + ":" + provider;
+/** Salvar ou Remover a chave: limpa o campo, grava na \u00e1rea e devolve a mensagem para a tela. */
+async function changeKey(area: KeyArea, provider: string, input: HTMLInputElement, save: boolean) {
+  const key = save ? input.value.trim() : "";
+  input.value = "";
+  if (save && !key) return undefined;
+  availableKeys[area] = await invoke("model:credential", {area, provider, key});
+  keysFailed = false;
+  modelCatalogs.delete(catalogKey(area, provider));
+  return savedText(save, availableKeys[area][provider]);
+}
+let keysFailed = false;
 async function loadKeys() {
   try {
     const [analysis, decider] = await Promise.all([invoke<Record<string, KeyState>>("model:credentials", {area: "analysis"}),
       invoke<Record<string, KeyState>>("model:credentials", {area: "decider"})]);
     availableKeys = {analysis, decider};
-  } catch { availableKeys = {analysis: {}, decider: {}}; }
+  } catch (error) {
+    availableKeys = {analysis: {}, decider: {}};
+    keysFailed = true;
+    setStatus((error as Error).message, true);
+  }
 }
 const projectProvider = (role: ModelRole) => field<HTMLSelectElement>("project-" + role + "-provider");
 let savedModels: ModelChoices = {agent: {provider: "launcher"}, reviewer: {provider: "off"}};
@@ -394,7 +410,7 @@ function openModelPicker(role: ModelRole) {
   const {provider, model} = modelChoice(role);
   return pickModel(modelRoles[role] + " · " + providerLabel(provider), model, async () => {
     const result = await invoke<{source: string; models: ListedModel[]}>("model:list", {provider});
-    modelCatalogs.set(provider, result.models);
+    modelCatalogs.set(catalogKey("analysis", provider), result.models);
     return result;
   }, id => {
     if (modelChoice(role).provider !== provider) return;
@@ -465,7 +481,7 @@ const effortLabels: Record<string, string> = {
 };
 function renderEffort(role: ModelRole, provider: string, value: string) {
   const model = modelChoice(role).model;
-  const confirmed = modelCatalogs.get(provider)?.find(item => item.id === model)?.efforts;
+  const confirmed = modelCatalogs.get(catalogKey("analysis", provider))?.find(item => item.id === model)?.efforts;
   const values = ["", ...(confirmed ?? availableEfforts[provider] ?? [])];
   const select = controlFor<HTMLSelectElement>(role, "effort");
   if (select.options.length !== values.length || values.some((option, index) => select.options[index].value !== option)) {
@@ -520,17 +536,12 @@ for (const role of Object.keys(modelRoles) as ModelRole[]) {
   controlFor(role, "effort").addEventListener("change", () => refreshModels());
   controlFor(role, "model").addEventListener("input", () => refreshModels());
   for (const action of ["apply", "clear"]) controlFor<HTMLButtonElement>(role, action).addEventListener("click", async () => {
-    const input = controlFor<HTMLInputElement>(role, "key");
-    const key = action === "apply" ? input.value.trim() : "";
-    input.value = "";
-    if (action === "apply" && !key) return;
     try {
-      const provider = modelChoice(role).provider;
-      availableKeys.analysis = await invoke("model:credential", {area: "analysis", provider, key});
-      modelCatalogs.delete(provider);
+      const message = await changeKey("analysis", modelChoice(role).provider, controlFor<HTMLInputElement>(role, "key"), action === "apply");
+      if (message === undefined) return;
       testResults.clear();
       refreshModels();
-      setStatus(savedText(action === "apply", availableKeys.analysis[provider]));
+      setStatus(message);
     } catch (error) { setStatus((error as Error).message, true); }
   });
   controlFor(role, "test").addEventListener("click", () => void runModelTest(role));
@@ -865,7 +876,7 @@ for (const id of ["jump-decider-settings", "open-decider-settings"]) {
 function showDeciderEfforts(model = value("triage-opencode-model"), selected = value("triage-model-effort")) {
   const mode = value("triage-decider-mode");
   const provider = deciderProviders[mode];
-  const confirmed = modelCatalogs.get(provider)?.find(item => item.id === model)?.efforts;
+  const confirmed = modelCatalogs.get(catalogKey("decider", provider))?.find(item => item.id === model)?.efforts;
   const options = confirmed ?? availableEfforts[provider] ?? [];
   const effort = field<HTMLSelectElement>("triage-model-effort");
   effort.replaceChildren(new Option("Padrão", ""), ...options.map(option => new Option(effortLabels[option] || option, option)));
@@ -886,7 +897,7 @@ function refreshTriageDecider() {
     launcher: "Usa a porta do Decisor na aba Launcher.",
     systemone: "Usa /v1/systemone em 127.0.0.1. Inicie o servidor SystemOne antes do teste.",
     chat: "Usa /v1/chat/completions em 127.0.0.1. Inicie o servidor do modelo local antes do teste.",
-    opencode: "Escolha provedor/modelo entre os provedores integrados do OpenCode CLI 1.x ou 2.x.",
+    opencode: "Usa o login ou a chave já configurados no OpenCode CLI. Informe provedor/modelo (OpenCode CLI 1.x ou 2.x).",
   };
   setText("triage-decider-help", (hints[mode] ?? providerHelp[provider] ?? "") + keyLine("decider", provider));
   setText("triage-decider-status", "");
@@ -906,7 +917,7 @@ field("triage-opencode-search").addEventListener("click", () => {
   const provider = deciderProviders[decider.mode];
   void pickModel("Decisor", decider.model, async () => {
     const result = await invoke<{source: string; models: ListedModel[]}>("triage:models", {decider, area: "decider"});
-    if (provider) modelCatalogs.set(provider, result.models);
+    if (provider) modelCatalogs.set(catalogKey("decider", provider), result.models);
     return result;
   }, id => {
     if (triageDecider().mode !== decider.mode || triageDecider().port !== decider.port) return;
@@ -918,14 +929,11 @@ field("triage-opencode-search").addEventListener("click", () => {
 });
 for (const operation of ["use", "clear"]) act("triage-" + operation + "-key", async () => {
   const provider = deciderProviders[value("triage-decider-mode")];
-  const input = field<HTMLInputElement>("triage-model-key");
-  const key = operation === "use" ? input.value.trim() : "";
-  input.value = "";
-  if (operation === "use" && !key) return;
-  availableKeys.decider = await invoke("model:credential", {area: "decider", provider, key});
-  modelCatalogs.delete(provider);
+  const message = await changeKey("decider", provider, field<HTMLInputElement>("triage-model-key"), operation === "use");
+  if (message === undefined) return;
+  refreshModels();
   refreshTriageDecider();
-  setText("triage-decider-status", savedText(Boolean(key), availableKeys.decider[provider]));
+  setText("triage-decider-status", message);
 });
 act("save-triage-decider", async () => {
   const decider = triageDecider();

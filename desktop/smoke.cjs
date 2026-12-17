@@ -61,6 +61,14 @@ require("../build/electron/main.js");
     })()`);
     assert.deepEqual(origins, {groups: ["Local", "CLI", "API"], deciderGroups: ["Local", "CLI", "API"],
       claude: false, openrouter: true, agy: false, groq: true, label: "Chave da API"});
+    assert.equal(await window.webContents.executeJavaScript(`(() => {
+      const select = document.querySelector('#model-roles [data-field=provider]');
+      const initial = select.value;
+      select.value = 'opencode-cli'; select.dispatchEvent(new Event('change'));
+      const text = document.querySelector('#model-roles [data-field=help]').textContent;
+      select.value = initial; select.dispatchEvent(new Event('change'));
+      return text.includes('Usa o login ou a chave já configurados no OpenCode CLI');
+    })()`), true);
     assert.equal(await window.webContents.executeJavaScript("window.deptriagem.invoke('system:exec').then(() => false, () => true)"), true);
     ipcMain.removeHandler("project:analyze");
     let call;
