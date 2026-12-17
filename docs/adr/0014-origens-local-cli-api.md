@@ -1,6 +1,6 @@
 # ADR 0014 — Origens dos modelos em Local, CLI e API
 
-**Status:** proposto.
+**Status:** aceito.
 
 ## Intenção
 

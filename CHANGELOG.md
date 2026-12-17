@@ -3,6 +3,10 @@
 ## Não lançado
 
 - Remove do Decisor a opção **OpenCode CLI · servidor local** (`--decider opencode-local`); a opção restante passa a se chamar só **OpenCode CLI**. Para um modelo local, use **Modelo local via API de chat**, que chama o mesmo `/v1/chat/completions`. Configurações salvas com o modo antigo passam para a API de chat com a mesma porta e o mesmo modelo.
+- Agente, Revisor e Decisor agrupam as origens em **Local**, **CLI** e **API**. Os CLIs (Codex, Claude Code, OpenCode e Antigravity) não mostram campo de chave e usam só o login ou a chave já configurados no próprio CLI.
+- Novas APIs: **Anthropic API**, **OpenRouter API**, **Fireworks API**, **Groq API** e **ZenMux API**, somadas a OpenAI, Gemini e OpenCode Zen, nas três funções. O esforço só aparece quando o provedor o aceita.
+- As chaves das APIs são salvas de forma criptografada pela proteção do sistema operacional, com duas áreas: uma para Agente e Revisor, que compartilham a chave de cada provedor, e outra para o Decisor. No modo servidor web, a chave vale só para a sessão do processo. O terminal (CLI) continua lendo só variáveis de ambiente.
+- No Decisor com OpenRouter, **Buscar modelos** inclui os modelos de decisão (por exemplo, `typesafe/jev-1.14`), chamados pela Decisions API. Se o modelo recusar a consulta ou falhar, o relato vai para revisão humana, sem usar o chat como alternativa.
 
 ## 0.13.3
 

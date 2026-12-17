@@ -21,10 +21,13 @@ receber identificadores de verificações permitidas validadas pelo
 DepTriagem. O modelo local continua podendo usar o inventário de
 dependências. Os achados do OSV e KEV independem dessas chamadas.
 
-A UI guarda chaves fornecidas apenas na memória do processo principal.
-A alternativa no terminal é usar as variáveis de ambiente. Claude Code
-exige uma chave Anthropic no modo isolado escolhido. Codex CLI usa sua
-autenticação própria. O relatório registra o provedor e o estado de cada
+A UI guarda as chaves das APIs de forma criptografada pela proteção do
+sistema operacional (`host.secrets`, DPAPI no Windows), em duas áreas: uma
+para Agente e Revisor e outra para o Decisor. A tela recebe só o estado
+da chave, nunca o valor. No modo servidor web, sem cofre, a chave fica só na
+memória do processo. A alternativa no terminal é usar as variáveis de ambiente.
+Claude Code usa o login da própria CLI ou `ANTHROPIC_API_KEY` no ambiente, sem
+campo de chave na tela. Codex CLI usa sua autenticação própria. O relatório registra o provedor e o estado de cada
 papel mais os identificadores de verificações sugeridas.
 
 Os executáveis dos CLIs (Claude Code, Codex, OpenCode e Antigravity)

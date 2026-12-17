@@ -23,7 +23,7 @@ const help = `DepTriagem ${version}
   catalogs status|update [--source npm|PyPI|NuGet|KEV]
   mcp serve [--root PASTA [--commit REFERÊNCIA] | --github DONO/REPO [--ref BRANCH]]
   mcp config CLIENTE [--root PASTA [--commit REFERÊNCIA] | --github DONO/REPO [--ref BRANCH]]
-  models list --agent codex|claude|opencode-cli|agy
+  models list --agent codex|claude|opencode-cli|agy|openai|gemini|opencode|anthropic|openrouter|fireworks|groq|zenmux
   models test --agent PROVEDOR [--agent-model ID] [--agent-effort ESFORÇO] [--agent-port PORTA]
   scanner-install
   github status|repos
@@ -33,8 +33,9 @@ const help = `DepTriagem ${version}
 
 Opções de análise: --scanner, --catalog-dir, --model-guidance,
 --chat-port, --chat-model e --chat-timeout.
---agent e --reviewer selecionam launcher|openai|codex|claude|opencode-cli|agy|opencode|gemini|off.
---decider seleciona systemone|chat|codex|claude|opencode|agy|openai|opencode-zen|gemini.
+--agent e --reviewer selecionam launcher|openai|codex|claude|opencode-cli|agy|opencode|gemini|anthropic|openrouter|fireworks|groq|zenmux|off.
+--decider seleciona systemone|chat|codex|claude|opencode|agy|openai|opencode-zen|gemini|anthropic|openrouter|fireworks|groq|zenmux.
+As chaves de API vêm das variáveis de ambiente (ex.: OPENROUTER_API_KEY).
 Na análise, --decider é opcional e sugere uma fila para revisão dos resultados.
 Use --agent-model, --reviewer-model, --agent-effort ou --reviewer-effort
 e --agent-port ou --reviewer-port
