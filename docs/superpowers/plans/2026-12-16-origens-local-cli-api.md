@@ -55,14 +55,14 @@
 
 ---
 
-### Tarefa 0: Commit da remoção do "servidor local"
+### Task 0: Commit da remoção do "servidor local"
 
 A remoção já está feita na árvore de trabalho e não tem commit. Ela toca os mesmos arquivos das tarefas seguintes, por isso entra primeiro.
 
 - [ ] **Passo 1:** rode `npm test`. Resultado esperado: 102 de 102 testes passam.
 - [ ] **Passo 2:** faça o commit dos 10 arquivos alterados com `git commit -m "refactor: remove a opção OpenCode CLI · servidor local do Decisor"`.
 
-### Tarefa 1: Provedores de API novos (chat, lista de modelos e erros)
+### Task 1: Provedores de API novos (chat, lista de modelos e erros)
 
 **Arquivos:**
 - Criar: `desktop/src/api-providers.ts`
@@ -129,7 +129,7 @@ A remoção já está feita na árvore de trabalho e não tem commit. Ela toca o
 
 - [ ] **Passo 5: commit.** `git commit -m "feat: APIs Anthropic, OpenRouter, Fireworks, Groq e ZenMux"`, com o rodapé de coautoria.
 
-### Tarefa 2: Decisor pela Decisions API do OpenRouter
+### Task 2: Decisor pela Decisions API do OpenRouter
 
 **Arquivos:**
 - Modificar: `desktop/src/api-providers.ts`, `desktop/src/launcher.ts`, `desktop/src/models.ts`
@@ -169,7 +169,7 @@ A remoção já está feita na árvore de trabalho e não tem commit. Ela toca o
 
 - [ ] **Passo 5: commit.** `git commit -m "feat: Decisor com modelos de decisão do OpenRouter"`
 
-### Tarefa 3: Cofre de chaves em duas áreas, e CLIs sem chave do DepTriagem
+### Task 3: Cofre de chaves em duas áreas, e CLIs sem chave do DepTriagem
 
 **Arquivos:**
 - Criar: `desktop/src/key-store.ts`
@@ -220,7 +220,7 @@ A remoção já está feita na árvore de trabalho e não tem commit. Ela toca o
 
 - [ ] **Passo 5: commit.** `git commit -m "feat: chaves de API salvas e separadas entre análise e Decisor"`
 
-### Tarefa 4: Tela com os grupos Local, CLI e API
+### Task 4: Tela com os grupos Local, CLI e API
 
 **Arquivos:**
 - Modificar: `desktop/src/index.html`, `desktop/src/renderer.ts`, `desktop/smoke.cjs`
@@ -264,7 +264,7 @@ A remoção já está feita na árvore de trabalho e não tem commit. Ela toca o
 
 - [ ] **Passo 5: commit.** `git commit -m "feat: origens agrupadas em Local, CLI e API; CLIs sem campo de chave"`
 
-### Tarefa 5: CLI de terminal, documentação e verificação final
+### Task 5: CLI de terminal, documentação e verificação final
 
 **Arquivos:**
 - Modificar:
