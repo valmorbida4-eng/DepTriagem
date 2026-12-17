@@ -5,7 +5,7 @@ import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {chat, externalDecider, LauncherResponseError, ModelExecutionError, triage, type Chat, type DeciderConfig} from "./launcher";
 import {port, resolveExecutable, run, toolProgram} from "./system";
-import {anthropicChat, compatChat, compatModels, compatProviders, openAiModels, openRouterDecide, openRouterDecisionModels, post, providerJson, type CompatProvider} from "./api-providers";
+import {catalogMaxBytes, anthropicChat, compatChat, compatModels, compatProviders, openAiModels, openRouterDecide, openRouterDecisionModels, post, providerJson, type CompatProvider} from "./api-providers";
 
 export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini", "anthropic", "openrouter", "fireworks", "groq", "zenmux"] as const;
 export type Provider = typeof providers[number];
@@ -44,7 +44,7 @@ const envKeys: Partial<Record<Provider, string>> = Object.fromEntries(Object.ent
 const apiLabels: Partial<Record<Provider, string>> = {anthropic: "Anthropic API", openai: "OpenAI API", gemini: "Gemini API",
   opencode: "OpenCode Zen API", ...Object.fromEntries(Object.entries(compatProviders).map(([id, item]) => [id, item.label]))};
 const isCompat = (provider: Provider): provider is CompatProvider => Object.hasOwn(compatProviders, provider);
-const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:/~-]{0,119}$/;
+const modelId = /^[a-zA-Z0-9~][a-zA-Z0-9._:/~-]{0,119}$/;
 export const external = (provider: Provider) => provider !== "off" && provider !== "launcher";
 
 export function modelConfig(value: unknown, fallback: Provider = "off"): Model {
@@ -70,7 +70,8 @@ export function modelPlan(value: unknown): ModelPlan {
 
 function credential(provider: Provider, credentials: Credentials) {
   const names = envKeyNames[provider];
-  return names ? credentials[provider] || names.map(name => process.env[name]).find(Boolean) : undefined;
+  // Chave do ambiente com caractere de controle ou fora do formato conta como ausente (evita eco do cabeçalho no erro do fetch).
+  return names ? credentials[provider] || names.map(name => process.env[name]).find(value => value && /^[\x21-\x7e]{1,4096}$/.test(value)) : undefined;
 }
 
 /** Os CLIs nunca recebem chave salva: só a variável de ambiente do processo. */
@@ -331,7 +332,7 @@ async function claudeModels(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://api.anthropic.com/v1/models?limit=50");
     if (after) url.searchParams.set("after_id", after);
-    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15, "Anthropic API");
+    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15, "Anthropic API", catalogMaxBytes);
     if (!Array.isArray(response.data)) throw new Error("Lista de modelos inválida da Anthropic.");
     for (const row of response.data) {
       if (typeof row?.id !== "string") continue;
@@ -354,7 +355,7 @@ async function claudeCliModels(): Promise<ListedModel[]> {
     env: {...runtimeEnv(), CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR},
     input: JSON.stringify({type: "control_request", request_id: id, request: {subtype: "initialize"}}) + "\n",
   });
-  const failure = () => new Error("O Claude Code não retornou modelos. Verifique a sessão do CLI ou cadastre a chave Anthropic.");
+  const failure = () => new Error("O Claude Code não retornou modelos. Verifique a sessão do CLI ou defina ANTHROPIC_API_KEY no ambiente.");
   if (result.code) throw failure();
   for (const line of result.output.toString().split(/\r?\n/)) {
     if (!line.trim().startsWith("{")) continue;
@@ -380,7 +381,7 @@ async function agyCliModels() {
   });
   if (result.code) {
     if (/sign in|not logged in|gemini_api_key/i.test(result.diagnostics)) {
-      throw new Error("Entre na conta pelo Antigravity CLI ou cadastre a chave Gemini para consultar modelos.");
+      throw new Error("Entre na conta pelo Antigravity CLI ou defina GEMINI_API_KEY no ambiente para consultar modelos.");
     }
     throw new Error("O Antigravity CLI não retornou a lista de modelos. Verifique a conexão do CLI.");
   }
@@ -396,7 +397,7 @@ async function geminiModelIds(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100");
     if (token) url.searchParams.set("pageToken", token);
-    const response = await providerJson(url.href, {headers: {"x-goog-api-key": key}}, 15, "Gemini API");
+    const response = await providerJson(url.href, {headers: {"x-goog-api-key": key}}, 15, "Gemini API", catalogMaxBytes);
     if (!Array.isArray(response.models)) throw new Error("Lista de modelos inválida do Gemini.");
     for (const row of response.models) {
       if (typeof row?.name !== "string" || !row.name.startsWith("models/gemini-") ||
@@ -416,6 +417,7 @@ export async function listModels(provider: Provider, credentials: Credentials = 
   const key = provider === "claude" || provider === "agy" ? cliKey(provider) : credential(provider, credentials);
   let models: ListedModel[];
   let source: string;
+  let decisionsMissing = false;
   if (apiProviders.includes(provider)) {
     if (!key) throw new Error(`Cadastre a chave da ${apiLabels[provider]} ou defina ${envKeys[provider]}.`);
     if (provider === "anthropic") models = await claudeModels(key);
@@ -424,9 +426,11 @@ export async function listModels(provider: Provider, credentials: Credentials = 
     else if (provider === "gemini") models = await geminiModelIds(key);
     else {
       models = await compatModels(provider as CompatProvider, key);
-      if (provider === "openrouter" && area === "decider") models = [...await openRouterDecisionModels(), ...models];
+      if (provider === "openrouter" && area === "decider") {
+        try { models = [...await openRouterDecisionModels(), ...models]; } catch { decisionsMissing = true; }
+      }
     }
-    source = `Catálogo da ${apiLabels[provider]}`;
+    source = `Catálogo da ${apiLabels[provider]}` + (decisionsMissing ? " (modelos de decisão indisponíveis)" : "");
   } else if (provider === "claude") {
     models = key ? await claudeModels(key) : await claudeCliModels();
     source = key ? "Catálogo da API Anthropic" : "Claude Code CLI";
@@ -559,6 +563,10 @@ async function modelResponse(model: Model, system: string, user: string, credent
   {type: "json_schema", json_schema: {name, strict: true, schema: responseSchema}});
   if (["claude", "codex", "opencode-cli", "agy"].includes(model.provider)) {
     return runAgent(model, system + "\n" + user, responseSchema);
+  }
+  if (apiProviders.includes(model.provider)) {
+    if (!key) throw new ModelExecutionError(`Cadastre a chave da ${apiLabels[model.provider]} ou defina ${envKeys[model.provider]}.`);
+    if (!id) throw new ModelExecutionError("Informe o ID do modelo.");
   }
   if (!key || !id) throw new Error("Modelo ou credencial ausente.");
   if (model.provider === "anthropic") return anthropicChat(key, {id, effort: model.effort}, system, user, seconds);

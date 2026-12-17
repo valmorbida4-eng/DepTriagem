@@ -101,7 +101,7 @@ janela e funcionam offline. Em **Configurações → Preferências**, use
   **Chave da variável de ambiente** ou **Sem chave**. Sem chave salva, o
   DepTriagem usa a variável de ambiente correspondente.
   No modo servidor web (`serve`), que não tem cofre, **Salvar** guarda a chave só
-  na memória do processo, até reiniciar o servidor, e a tela mostra **Chave desta sessão**.
+  na memória do processo, até reiniciar o servidor, e a tela mostra **Chave desta sessão**. Nesse modo, **Remover** também apaga a chave salva pelo aplicativo desktop no mesmo computador.
 - **Executáveis dos CLIs:** em **Configurações → Modelos de IA**, informe o caminho
   absoluto de Claude Code, Codex, OpenCode e Antigravity (agy) quando o programa
   não estiver no PATH, e use **Salvar caminhos** para conferir o resultado. A
@@ -114,7 +114,7 @@ janela e funcionam offline. Em **Configurações → Preferências**, use
   A busca usa o catálogo das CLIs de Codex, OpenCode, Claude Code
   e Antigravity, e também o catálogo de cada API, com a chave salva ou a
   variável de ambiente correspondente. No Decisor com OpenRouter, a lista inclui
-  os modelos de decisão, marcados com "· decisão". Com uma chave configurada para Claude ou Antigravity, o
+  os modelos de decisão, marcados com "· decisão". Com ANTHROPIC_API_KEY ou GEMINI_API_KEY definida no ambiente, o
   DepTriagem consulta a API correspondente. Ao escolher um modelo, o DepTriagem
   preenche o ID e aplica os níveis de esforço informados pelo catálogo.
 - **Configurações → Atualizações:** confira as releases, leia as notas

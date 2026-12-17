@@ -39,8 +39,16 @@ async function errorBody(response: Response) {
 }
 
 // O corpo do erro só é lido para detectar limite ou saldo; ele nunca entra na mensagem (pode ecoar a chave).
-export async function providerJson(url: string, init: RequestInit, seconds: number, label = "API"): Promise<any> {
-  const response = await fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(seconds * 1000)});
+export async function providerJson(url: string, init: RequestInit, seconds: number, label = "API",
+  maxBytes = 256 * 1024): Promise<any> {
+  let response: Response;
+  try {
+    response = await fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(seconds * 1000)});
+  } catch (error) {
+    const name = (error as {name?: string})?.name;
+    if (name === "TimeoutError" || name === "AbortError") throw new ModelExecutionError(`A ${label} demorou demais para responder.`);
+    throw new Error(`Não foi possível conectar à ${label}.`);
+  }
   if (!response.ok || !response.body) {
     const status = response.status;
     const body = [401, 402, 403, 429].includes(status) ? "" : await errorBody(response);
@@ -52,6 +60,10 @@ export async function providerJson(url: string, init: RequestInit, seconds: numb
     if (init.method !== "POST" && status === 400) {
       throw new Error("A API recusou a consulta ao catálogo. Confira a chave e o acesso aos modelos.");
     }
+    if (init.method === "POST" && [400, 404, 422].includes(status)) {
+      throw new ModelExecutionError(`A ${label} recusou o modelo ou os parâmetros (HTTP ${status}).`);
+    }
+    if (init.method === "POST" && status >= 500) throw new ModelExecutionError(`A ${label} está indisponível (HTTP ${status}).`);
     throw new Error("Falha na API do provedor.");
   }
   const stream = response.body.getReader();
@@ -62,7 +74,7 @@ export async function providerJson(url: string, init: RequestInit, seconds: numb
       const {value, done} = await stream.read();
       if (done) break;
       size += value.length;
-      if (size > 256 * 1024) throw new Error("Resposta muito grande.");
+      if (size > maxBytes) throw new Error("Resposta muito grande.");
       chunks.push(value);
     }
   } finally { await stream.cancel().catch(() => undefined); }
@@ -90,8 +102,9 @@ export async function compatChat(provider: CompatProvider, key: string, model: M
 }
 
 // Lista no formato OpenAI: GET <base>/models com data[].id.
+export const catalogMaxBytes = 8 * 1024 * 1024;
 export async function openAiModels(url: string, key: string, label: string): Promise<ListedModel[]> {
-  const response = await providerJson(url, {headers: {Authorization: "Bearer " + key}}, 15, label);
+  const response = await providerJson(url, {headers: {Authorization: "Bearer " + key}}, 15, label, catalogMaxBytes);
   if (!Array.isArray(response.data)) throw new Error(`Lista de modelos inválida da ${label}.`);
   return response.data.flatMap((row: {id?: unknown; name?: unknown}) => typeof row?.id === "string"
     ? [{id: row.id, label: typeof row.name === "string" ? row.name : row.id}] : []);
@@ -119,7 +132,7 @@ export const resetDecisionModelsCache = () => { decisionCache = undefined; };
 export async function openRouterDecisionModels(): Promise<ListedModel[]> {
   if (decisionCache && Date.now() - decisionCache.at < 10 * 60 * 1000) return decisionCache.models;
   let response: any;
-  try { response = await providerJson(decisionsUrl, {}, 15, compatProviders.openrouter.label); } catch { response = undefined; }
+  try { response = await providerJson(decisionsUrl, {}, 15, compatProviders.openrouter.label, catalogMaxBytes); } catch { response = undefined; }
   if (!Array.isArray(response?.data)) throw new ModelExecutionError("Não foi possível consultar os modelos de decisão do OpenRouter.");
   const models: ListedModel[] = response.data.flatMap((row: {id?: unknown; name?: unknown}) => typeof row?.id === "string"
     ? [{id: row.id, label: `${typeof row.name === "string" ? row.name : row.id} · decisão`, decision: true}] : []);

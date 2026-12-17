@@ -269,10 +269,10 @@ async function changeKey(area: KeyArea, provider: string, input: HTMLInputElemen
   const key = save ? input.value.trim() : "";
   input.value = "";
   if (save && !key) return undefined;
-  availableKeys[area] = await invoke("model:credential", {area, provider, key});
-  keysFailed = false;
+  const saved = await invoke<Record<string, KeyState>>("model:credential", {area, provider, key});
   modelCatalogs.delete(catalogKey(area, provider));
-  return savedText(save, availableKeys[area][provider]);
+  await loadKeys();
+  return savedText(save, availableKeys[area][provider] ?? saved[provider]);
 }
 let keysFailed = false;
 async function loadKeys() {
@@ -280,6 +280,7 @@ async function loadKeys() {
     const [analysis, decider] = await Promise.all([invoke<Record<string, KeyState>>("model:credentials", {area: "analysis"}),
       invoke<Record<string, KeyState>>("model:credentials", {area: "decider"})]);
     availableKeys = {analysis, decider};
+    keysFailed = false;
   } catch (error) {
     availableKeys = {analysis: {}, decider: {}};
     keysFailed = true;
@@ -876,8 +877,9 @@ for (const id of ["jump-decider-settings", "open-decider-settings"]) {
 function showDeciderEfforts(model = value("triage-opencode-model"), selected = value("triage-model-effort")) {
   const mode = value("triage-decider-mode");
   const provider = deciderProviders[mode];
-  const confirmed = modelCatalogs.get(catalogKey("decider", provider))?.find(item => item.id === model)?.efforts;
-  const options = confirmed ?? availableEfforts[provider] ?? [];
+  const listed = modelCatalogs.get(catalogKey("decider", provider))?.find(item => item.id === model);
+  // Modelos de decisão do OpenRouter não aceitam esforço: o seletor some e nenhum esforço é enviado.
+  const options = listed?.decision === true ? [] : listed?.efforts ?? availableEfforts[provider] ?? [];
   const effort = field<HTMLSelectElement>("triage-model-effort");
   effort.replaceChildren(new Option("Padrão", ""), ...options.map(option => new Option(effortLabels[option] || option, option)));
   effort.value = options.includes(selected) ? selected : "";
@@ -916,7 +918,7 @@ field("triage-opencode-search").addEventListener("click", () => {
   const decider = triageDecider();
   const provider = deciderProviders[decider.mode];
   void pickModel("Decisor", decider.model, async () => {
-    const result = await invoke<{source: string; models: ListedModel[]}>("triage:models", {decider, area: "decider"});
+    const result = await invoke<{source: string; models: ListedModel[]}>("triage:models", {decider});
     if (provider) modelCatalogs.set(catalogKey("decider", provider), result.models);
     return result;
   }, id => {

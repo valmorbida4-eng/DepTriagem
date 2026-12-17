@@ -98,7 +98,7 @@ test("a busca normaliza IDs e usa a capacidade informada no catálogo da Anthrop
   assert.ok(calls.every(item => item.options.body === undefined));
 });
 
-test("a busca do agy usa a chave da sessão e filtra modelos Gemini de geração", async t => {
+test("a busca do agy usa GEMINI_API_KEY do ambiente e filtra modelos Gemini de geração", async t => {
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\?/);
     assert.equal(options.headers["x-goog-api-key"], "fake-agy");
@@ -513,4 +513,73 @@ test("Claude Code não recebe chave salva", async t => {
   assert.equal(result.status, "connected");
   assert.equal(runs[0].args.includes("--bare"), false);
   assert.doesNotMatch(JSON.stringify(runs[0].options.env), /fake-saved/);
+});
+
+test("catálogo grande (> 256 KiB) é aceito, mas resposta de chat grande continua recusada", async t => {
+  const rows = Array.from({length: 12_000}, (_, index) => ({id: `vendor/model-${index}`, name: "N".repeat(30)}));
+  assert.ok(JSON.stringify({data: rows}).length > 256 * 1024);
+  t.mock.method(globalThis, "fetch", async () => Response.json({data: rows}));
+  const {models} = await listModels("openrouter", {openrouter: "k"});
+  assert.equal(models.length, 2000);
+  globalThis.fetch.mock.restore();
+  t.mock.method(globalThis, "fetch", async () => Response.json({choices: [{message: {content: "x".repeat(300 * 1024)}}]}));
+  const outcome = await testModel({provider: "groq", model: "a"}, {groq: "k"});
+  assert.notEqual(outcome.status, "connected");
+  assert.doesNotMatch(JSON.stringify(outcome), /xxxx/);
+});
+
+test("Decisor de API sem chave na área do Decisor informa o que cadastrar", async t => {
+  const prior = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  t.after(() => { if (prior !== undefined) process.env.GROQ_API_KEY = prior; });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => { calls.push(String(url)); return Response.json({}); });
+  const result = await triageWithModel("relato", {mode: "groq", model: "m"}, undefined, undefined, true, {});
+  assert.equal(result.reason, "decider_unavailable");
+  assert.equal(result.detail, "Cadastre a chave da Groq API ou defina GROQ_API_KEY.");
+  assert.equal(calls.length, 0);
+  const noModel = await triageWithModel("relato", {mode: "groq"}, undefined, undefined, true, {groq: "k"});
+  assert.equal(noModel.detail, "Informe o ID do modelo.");
+});
+
+test("ID de modelo de decisão pode começar com til", () => {
+  assert.equal(modelConfig({provider: "openrouter", model: "~perplexity/guardian-decider-latest"}).model,
+    "~perplexity/guardian-decider-latest");
+  assert.throws(() => modelConfig({provider: "openrouter", model: "-x"}));
+});
+
+test("lista de decisão indisponível devolve o catálogo de chat com aviso", async t => {
+  decisionFetch(t, {list: () => new Response("x", {status: 503})});
+  const result = await listModels("openrouter", {openrouter: "k"}, "decider");
+  assert.equal(result.models.some(model => model.id === "acme/chat-1"), true);
+  assert.match(result.source, /modelos de decisão indisponíveis/);
+});
+
+test("HTTP 400/404/5xx no POST informam provedor e status, sem corpo", async t => {
+  const answer = status => t.mock.method(globalThis, "fetch", async () => new Response("segredo-do-corpo", {status}));
+  for (const [status, expected] of [[400, "A Groq API recusou o modelo ou os parâmetros (HTTP 400)."],
+    [404, "A Groq API recusou o modelo ou os parâmetros (HTTP 404)."], [503, "A Groq API está indisponível (HTTP 503)."]]) {
+    answer(status);
+    const outcome = await testModel({provider: "groq", model: "a"}, {groq: "k"});
+    assert.equal(outcome.detail, expected);
+    assert.doesNotMatch(JSON.stringify(outcome), /segredo-do-corpo/);
+    globalThis.fetch.mock.restore();
+  }
+});
+
+test("falha de conexão não ecoa a mensagem do fetch e chave de ambiente inválida conta como ausente", async t => {
+  t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Invalid header value: Bearer fake-secret-999"); });
+  await assert.rejects(() => listModels("groq", {groq: "k"}), error => {
+    assert.equal(error.message, "Não foi possível conectar à Groq API.");
+    return true;
+  });
+  globalThis.fetch.mock.restore();
+  const prior = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "fake\nsecret";
+  t.after(() => { if (prior === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = prior; });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => { calls.push(url); return Response.json({}); });
+  const missing = await testModel({provider: "groq", model: "a"}, {});
+  assert.notEqual(missing.status, "connected");
+  assert.equal(calls.length, 0);
 });
