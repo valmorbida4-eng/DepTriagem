@@ -39,7 +39,7 @@ const envKeys: Partial<Record<Provider, string>> = {
   anthropic: "ANTHROPIC_API_KEY", openrouter: compatProviders.openrouter.env, fireworks: compatProviders.fireworks.env,
   groq: compatProviders.groq.env, zenmux: compatProviders.zenmux.env,
 };
-const apiLabels: Partial<Record<Provider, string>> = {anthropic: "API Anthropic", openai: "OpenAI API", gemini: "Gemini API",
+const apiLabels: Partial<Record<Provider, string>> = {anthropic: "Anthropic API", openai: "OpenAI API", gemini: "Gemini API",
   opencode: "OpenCode Zen API", ...Object.fromEntries(Object.entries(compatProviders).map(([id, item]) => [id, item.label]))};
 const isCompat = (provider: Provider): provider is CompatProvider => Object.hasOwn(compatProviders, provider);
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:/~-]{0,119}$/;
@@ -328,7 +328,7 @@ async function claudeModels(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://api.anthropic.com/v1/models?limit=50");
     if (after) url.searchParams.set("after_id", after);
-    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15, "API Anthropic");
+    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15, "Anthropic API");
     if (!Array.isArray(response.data)) throw new Error("Lista de modelos inválida da Anthropic.");
     for (const row of response.data) {
       if (typeof row?.id !== "string") continue;

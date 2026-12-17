@@ -3,7 +3,9 @@ import type {ListedModel} from "./models";
 
 // Fontes (conferidas na documentação oficial de cada provedor):
 // OpenRouter openrouter.ai/docs/api-reference/overview; Fireworks docs.fireworks.ai/api-reference/post-chatcompletions;
-// Groq console.groq.com/docs/api-reference; ZenMux zenmux.ai/docs/api/openai/create-chat-completion.html.
+// Groq console.groq.com/docs/api-reference; ZenMux zenmux.ai/docs/api/openai/create-chat-completion.html e
+// zenmux.ai/docs/guide/advanced/reasoning.html (reasoning_effort); OpenRouter reasoning.effort em
+// openrouter.ai/docs/use-cases/reasoning-tokens; OpenCode Zen opencode.ai/zen/v1/models (responde 200).
 export const compatProviders = {
   openrouter: {label: "OpenRouter API", base: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY",
     efforts: ["low", "medium", "high"], jsonSchema: true},
@@ -12,7 +14,7 @@ export const compatProviders = {
   groq: {label: "Groq API", base: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY",
     efforts: ["low", "medium", "high"], jsonSchema: false},
   zenmux: {label: "ZenMux API", base: "https://zenmux.ai/api/v1", env: "ZENMUX_API_KEY",
-    efforts: [], jsonSchema: false},
+    efforts: ["low", "medium", "high"], jsonSchema: false},
 } as const satisfies Record<string, {label: string; base: string; env: string; efforts: readonly string[]; jsonSchema: boolean}>;
 export type CompatProvider = keyof typeof compatProviders;
 
@@ -64,7 +66,7 @@ export async function providerJson(url: string, init: RequestInit, seconds: numb
       chunks.push(value);
     }
   } finally { await stream.cancel().catch(() => undefined); }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new Error("Resposta inválida do provedor."); }
 }
 
 export function post(url: string, headers: Record<string, string>, input: object, seconds: number, label = "API") {
@@ -103,8 +105,8 @@ export async function anthropicChat(key: string, model: ModelChoice, system: str
   const result = await post(anthropicBase + "/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, {
     model: model.id, max_tokens: model.effort ? 8192 : 1000, system, messages: [{role: "user", content: user}],
     ...(model.effort ? {output_config: {effort: model.effort}} : {}),
-  }, seconds, "API Anthropic");
-  if (!Array.isArray(result.content)) throw new ModelExecutionError("A API Anthropic não retornou uma resposta.");
+  }, seconds, "Anthropic API");
+  if (!Array.isArray(result.content)) throw new ModelExecutionError("A Anthropic API não retornou uma resposta.");
   return result.content.filter((block: {type?: string}) => block?.type === "text")
     .map((block: {text?: string}) => block.text).join("");
 }

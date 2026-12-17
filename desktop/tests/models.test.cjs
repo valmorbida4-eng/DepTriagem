@@ -385,7 +385,7 @@ test("lista de modelos das APIs", async t => {
 });
 
 test("esforço só onde o provedor aceita", async t => {
-  assert.equal(modelConfig({provider: "zenmux", model: "a/b", effort: "high"}).effort, undefined);
+  assert.equal(modelConfig({provider: "groq", model: "a", effort: "max"}).effort, undefined);
   assert.equal(modelConfig({provider: "groq", model: "a", effort: "high"}).effort, "high");
   const bodies = [];
   t.mock.method(globalThis, "fetch", async (url, request) => {
@@ -397,4 +397,17 @@ test("esforço só onde o provedor aceita", async t => {
   await testModel({provider: "openrouter", model: "a/b", effort: "low"}, {openrouter: "k"});
   assert.deepEqual(bodies[1].reasoning, {effort: "low"});
   assert.equal(bodies[1].response_format.type, "json_schema");
+  await testModel({provider: "zenmux", model: "a/b", effort: "medium"}, {zenmux: "k"});
+  assert.equal(bodies[2].reasoning_effort, "medium");
+});
+
+test("Anthropic com esforço envia output_config", async t => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({content: [{type: "text", text: '{"checks":[]}'}]});
+  });
+  await testModel({provider: "anthropic", model: "claude-x", effort: "high"}, {anthropic: "k"});
+  assert.deepEqual(bodies[0].output_config, {effort: "high"});
+  assert.equal(bodies[0].max_tokens, 8192);
 });
