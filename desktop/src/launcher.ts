@@ -8,7 +8,7 @@ export interface LauncherState { version: number; models: Model[]; servers: Reco
 export interface Chat { port?: number; model?: string; seconds?: number; serverThinking?: boolean }
 export interface TriageResult {queue: string; reason: string; detail?: string; probabilities?: Record<string, number>; note?: string; note_unavailable?: boolean}
 export class ModelExecutionError extends Error {}
-export const externalDeciderModes = ["codex", "claude", "opencode", "agy", "openai", "opencode-zen", "gemini"] as const;
+export const externalDeciderModes = ["codex", "claude", "opencode", "agy", "openai", "opencode-zen", "gemini", "anthropic", "openrouter", "fireworks", "groq", "zenmux"] as const;
 export const deciderModes = ["launcher", "systemone", "chat", ...externalDeciderModes] as const;
 export interface DeciderConfig {mode: typeof deciderModes[number]; port?: number; model?: string; effort?: string}
 export const externalDecider = (mode: string) => (externalDeciderModes as readonly string[]).includes(mode);

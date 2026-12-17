@@ -1,0 +1,110 @@
+import {ModelExecutionError} from "./launcher";
+import type {ListedModel} from "./models";
+
+// Fontes (conferidas na documentação oficial de cada provedor):
+// OpenRouter openrouter.ai/docs/api-reference/overview; Fireworks docs.fireworks.ai/api-reference/post-chatcompletions;
+// Groq console.groq.com/docs/api-reference; ZenMux zenmux.ai/docs/api/openai/create-chat-completion.html.
+export const compatProviders = {
+  openrouter: {label: "OpenRouter API", base: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY",
+    efforts: ["low", "medium", "high"], jsonSchema: true},
+  fireworks: {label: "Fireworks API", base: "https://api.fireworks.ai/inference/v1", env: "FIREWORKS_API_KEY",
+    efforts: ["low", "medium", "high"], jsonSchema: false},
+  groq: {label: "Groq API", base: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY",
+    efforts: ["low", "medium", "high"], jsonSchema: false},
+  zenmux: {label: "ZenMux API", base: "https://zenmux.ai/api/v1", env: "ZENMUX_API_KEY",
+    efforts: [], jsonSchema: false},
+} as const satisfies Record<string, {label: string; base: string; env: string; efforts: readonly string[]; jsonSchema: boolean}>;
+export type CompatProvider = keyof typeof compatProviders;
+
+type ModelChoice = {id: string; effort?: string};
+const anthropicBase = "https://api.anthropic.com/v1";
+const leakSignal = /insufficient|credit|quota|rate.?limit|billing/i;
+
+async function errorBody(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < 16 * 1024) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      size += value.length;
+      chunks.push(value);
+    }
+  } catch { /* Sem corpo legível, vale só o status. */ } finally { await reader.cancel().catch(() => undefined); }
+  return Buffer.concat(chunks).toString("utf8", 0, 16 * 1024);
+}
+
+// O corpo do erro só é lido para detectar limite ou saldo; ele nunca entra na mensagem (pode ecoar a chave).
+export async function providerJson(url: string, init: RequestInit, seconds: number, label = "API"): Promise<any> {
+  const response = await fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(seconds * 1000)});
+  if (!response.ok || !response.body) {
+    const status = response.status;
+    const body = [401, 402, 403, 429].includes(status) ? "" : await errorBody(response);
+    await response.body?.cancel().catch(() => undefined);
+    if (status === 401 || status === 403) throw new ModelExecutionError(`A ${label} recusou a chave.`);
+    if (status === 402 || status === 429 || leakSignal.test(body)) {
+      throw new ModelExecutionError(`A ${label} recusou a consulta por limite de uso ou saldo.`);
+    }
+    if (init.method !== "POST" && status === 400) {
+      throw new Error("A API recusou a consulta ao catálogo. Confira a chave e o acesso aos modelos.");
+    }
+    throw new Error("Falha na API do provedor.");
+  }
+  const stream = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const {value, done} = await stream.read();
+      if (done) break;
+      size += value.length;
+      if (size > 256 * 1024) throw new Error("Resposta muito grande.");
+      chunks.push(value);
+    }
+  } finally { await stream.cancel().catch(() => undefined); }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+export function post(url: string, headers: Record<string, string>, input: object, seconds: number, label = "API") {
+  return providerJson(url, {method: "POST", headers: {"Content-Type": "application/json", ...headers},
+    body: JSON.stringify(input)}, seconds, label);
+}
+
+export async function compatChat(provider: CompatProvider, key: string, model: ModelChoice, system: string, user: string,
+  schema: object, name: string, seconds: number): Promise<string> {
+  const config = compatProviders[provider];
+  const effort = model.effort && (config.efforts as readonly string[]).includes(model.effort) ? model.effort : undefined;
+  const result = await post(config.base + "/chat/completions", {Authorization: "Bearer " + key}, {
+    model: model.id, messages: [{role: "system", content: system}, {role: "user", content: user}],
+    max_tokens: effort ? 8192 : 1000,
+    ...(effort ? (provider === "openrouter" ? {reasoning: {effort}} : {reasoning_effort: effort}) : {}),
+    ...(config.jsonSchema ? {response_format: {type: "json_schema", json_schema: {name, strict: true, schema}}} : {}),
+  }, seconds, config.label);
+  const content = result.choices?.[0]?.message?.content;
+  if (typeof content !== "string") throw new ModelExecutionError(`A ${config.label} não retornou uma resposta.`);
+  return content;
+}
+
+// Lista no formato OpenAI: GET <base>/models com data[].id.
+export async function openAiModels(url: string, key: string, label: string): Promise<ListedModel[]> {
+  const response = await providerJson(url, {headers: {Authorization: "Bearer " + key}}, 15, label);
+  if (!Array.isArray(response.data)) throw new Error(`Lista de modelos inválida da ${label}.`);
+  return response.data.flatMap((row: {id?: unknown; name?: unknown}) => typeof row?.id === "string"
+    ? [{id: row.id, label: typeof row.name === "string" ? row.name : row.id}] : []);
+}
+
+export const compatModels = (provider: CompatProvider, key: string) =>
+  openAiModels(compatProviders[provider].base + "/models", key, compatProviders[provider].label);
+
+// Esforço: output_config.effort (API Messages, sem beta), conforme a skill claude-api.
+export async function anthropicChat(key: string, model: ModelChoice, system: string, user: string, seconds: number): Promise<string> {
+  const result = await post(anthropicBase + "/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, {
+    model: model.id, max_tokens: model.effort ? 8192 : 1000, system, messages: [{role: "user", content: user}],
+    ...(model.effort ? {output_config: {effort: model.effort}} : {}),
+  }, seconds, "API Anthropic");
+  if (!Array.isArray(result.content)) throw new ModelExecutionError("A API Anthropic não retornou uma resposta.");
+  return result.content.filter((block: {type?: string}) => block?.type === "text")
+    .map((block: {text?: string}) => block.text).join("");
+}

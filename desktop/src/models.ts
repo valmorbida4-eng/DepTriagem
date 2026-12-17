@@ -5,19 +5,23 @@ import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {chat, externalDecider, LauncherResponseError, ModelExecutionError, triage, type Chat, type DeciderConfig} from "./launcher";
 import {port, resolveExecutable, run, toolProgram} from "./system";
+import {anthropicChat, compatChat, compatModels, compatProviders, openAiModels, post, providerJson, type CompatProvider} from "./api-providers";
 
-export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini"] as const;
+export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini", "anthropic", "openrouter", "fireworks", "groq", "zenmux"] as const;
 export type Provider = typeof providers[number];
 const standardEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
 export const modelEfforts: Partial<Record<Provider, readonly string[]>> = {
   openai: ["none", "minimal", ...standardEfforts], codex: ["minimal", ...standardEfforts], claude: standardEfforts,
   "opencode-cli": ["none", "minimal", ...standardEfforts], agy: standardEfforts,
   gemini: ["low", "medium", "high"], launcher: ["none", "server"],
+  anthropic: standardEfforts, openrouter: compatProviders.openrouter.efforts, fireworks: compatProviders.fireworks.efforts,
+  groq: compatProviders.groq.efforts, zenmux: compatProviders.zenmux.efforts,
 };
 export interface Model {provider: Provider; model?: string; effort?: string; port?: number; seconds?: number}
 export interface ModelPlan {agent: Model; reviewer: Model}
-export interface ListedModel {id: string; label: string; efforts?: string[]}
-export const modelListings: readonly Provider[] = ["codex", "claude", "opencode-cli", "agy"];
+export interface ListedModel {id: string; label: string; efforts?: string[]; decision?: boolean}
+export const apiProviders: readonly Provider[] = ["anthropic", "openai", "gemini", "opencode", "openrouter", "fireworks", "groq", "zenmux"];
+export const modelListings: readonly Provider[] = ["codex", "claude", "opencode-cli", "agy", ...apiProviders];
 type Credentials = Partial<Record<Provider, string>>;
 const checks = {
   review_lockfiles: "Revisar manifestos e lockfiles ausentes ou incompletos.",
@@ -32,7 +36,12 @@ const schema = {type: "object", required: ["checks"], additionalProperties: fals
 }};
 const envKeys: Partial<Record<Provider, string>> = {
   openai: "OPENAI_API_KEY", claude: "ANTHROPIC_API_KEY", opencode: "OPENCODE_API_KEY", agy: "GEMINI_API_KEY", gemini: "GEMINI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY", openrouter: compatProviders.openrouter.env, fireworks: compatProviders.fireworks.env,
+  groq: compatProviders.groq.env, zenmux: compatProviders.zenmux.env,
 };
+const apiLabels: Partial<Record<Provider, string>> = {anthropic: "API Anthropic", openai: "OpenAI API", gemini: "Gemini API",
+  opencode: "OpenCode Zen API", ...Object.fromEntries(Object.entries(compatProviders).map(([id, item]) => [id, item.label]))};
+const isCompat = (provider: Provider): provider is CompatProvider => Object.hasOwn(compatProviders, provider);
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:/~-]{0,119}$/;
 export const external = (provider: Provider) => provider !== "off" && provider !== "launcher";
 
@@ -45,8 +54,10 @@ export function modelConfig(value: unknown, fallback: Provider = "off"): Model {
     throw new Error("Identificador de modelo inválido.");
   }
   const effort = typeof input.effort === "string" ? input.effort.trim() : "";
-  if (effort && !modelEfforts[provider]?.includes(effort)) throw new Error("Esfor\u00e7o incompat\u00edvel com o provedor.");
-  return {provider, model: model || undefined, effort: effort || undefined, port: provider === "launcher" && input.port !== undefined ? port(input.port) : undefined,
+  const supported = Boolean(effort) && Boolean(modelEfforts[provider]?.includes(effort));
+  // Esforço salvo que a API não aceita mais é ignorado; os CLIs continuam recusando.
+  if (effort && !supported && !apiProviders.includes(provider)) throw new Error("Esfor\u00e7o incompat\u00edvel com o provedor.");
+  return {provider, model: model || undefined, effort: supported ? effort : undefined, port: provider === "launcher" && input.port !== undefined ? port(input.port) : undefined,
     seconds: Number.isFinite(input.seconds) ? Math.max(1, Math.min(provider === "launcher" ? 900 : 120, input.seconds!)) : undefined};
 }
 
@@ -77,35 +88,6 @@ function selections(raw: string): Check[] {
   if (!Array.isArray(value.checks) || value.checks.length > 5 ||
       value.checks.some(key => typeof key !== "string" || !Object.hasOwn(checks, key))) throw new Error("Formato inválido.");
   return [...new Set(value.checks)] as Check[];
-}
-
-async function post(url: string, headers: Record<string, string>, input: object, seconds: number) {
-  return providerJson(url, {method: "POST", headers: {"Content-Type": "application/json", ...headers},
-    body: JSON.stringify(input)}, seconds);
-}
-
-async function providerJson(url: string, init: RequestInit, seconds: number) {
-  const response = await fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(seconds * 1000)});
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    if (init.method !== "POST" && [400, 401, 403].includes(response.status)) {
-      throw new Error("A API recusou a consulta ao catálogo. Confira a chave e o acesso aos modelos.");
-    }
-    throw new Error("Falha na API do provedor.");
-  }
-  const stream = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const {value, done} = await stream.read();
-      if (done) break;
-      size += value.length;
-      if (size > 256 * 1024) throw new Error("Resposta muito grande.");
-      chunks.push(value);
-    }
-  } finally { await stream.cancel().catch(() => undefined); }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 function runtimeEnv() {
@@ -346,7 +328,7 @@ async function claudeModels(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://api.anthropic.com/v1/models?limit=50");
     if (after) url.searchParams.set("after_id", after);
-    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15);
+    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15, "API Anthropic");
     if (!Array.isArray(response.data)) throw new Error("Lista de modelos inválida da Anthropic.");
     for (const row of response.data) {
       if (typeof row?.id !== "string") continue;
@@ -411,7 +393,7 @@ async function geminiModelIds(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100");
     if (token) url.searchParams.set("pageToken", token);
-    const response = await providerJson(url.href, {headers: {"x-goog-api-key": key}}, 15);
+    const response = await providerJson(url.href, {headers: {"x-goog-api-key": key}}, 15, "Gemini API");
     if (!Array.isArray(response.models)) throw new Error("Lista de modelos inválida do Gemini.");
     for (const row of response.models) {
       if (typeof row?.name !== "string" || !row.name.startsWith("models/gemini-") ||
@@ -431,7 +413,15 @@ export async function listModels(provider: Provider, credentials: Credentials = 
   const key = credential(provider, credentials);
   let models: ListedModel[];
   let source: string;
-  if (provider === "claude") {
+  if (apiProviders.includes(provider)) {
+    if (!key) throw new Error(`Cadastre a chave da ${apiLabels[provider]} ou defina ${envKeys[provider]}.`);
+    if (provider === "anthropic") models = await claudeModels(key);
+    else if (provider === "openai") models = await openAiModels("https://api.openai.com/v1/models", key, apiLabels.openai!);
+    else if (provider === "opencode") models = await openAiModels("https://opencode.ai/zen/v1/models", key, apiLabels.opencode!);
+    else if (provider === "gemini") models = await geminiModelIds(key);
+    else models = await compatModels(provider as CompatProvider, key);
+    source = `Catálogo da ${apiLabels[provider]}`;
+  } else if (provider === "claude") {
     models = key ? await claudeModels(key) : await claudeCliModels();
     source = key ? "Catálogo da API Anthropic" : "Claude Code CLI";
   } else if (provider === "agy") {
@@ -564,18 +554,22 @@ async function modelResponse(model: Model, system: string, user: string, credent
     return runAgent(model, system + "\n" + user, key, responseSchema);
   }
   if (!key || !id) throw new Error("Modelo ou credencial ausente.");
+  if (model.provider === "anthropic") return anthropicChat(key, {id, effort: model.effort}, system, user, seconds);
+  if (isCompat(model.provider)) {
+    return compatChat(model.provider, key, {id, effort: model.effort}, system, user, responseSchema, name, seconds);
+  }
   if (model.provider === "openai") {
     const result = await post("https://api.openai.com/v1/responses", {Authorization: "Bearer " + key},
       {model: id, store: false, instructions: system, input: user, max_output_tokens: model.effort ? 8192 : 1000,
         ...(model.effort ? {reasoning: {effort: model.effort}} : {}),
-        text: {format: {type: "json_schema", name, strict: true, schema: responseSchema}}}, seconds);
+        text: {format: {type: "json_schema", name, strict: true, schema: responseSchema}}}, seconds, apiLabels.openai);
     return (result.output ?? []).filter((item: {type: string}) => item.type === "message")
       .flatMap((item: {content: {type: string; text: string}[]}) => item.content)
       .filter((item: {type: string}) => item.type === "output_text").map((item: {text: string}) => item.text).join("");
   }
   if (model.provider === "opencode") {
     const result = await post("https://opencode.ai/zen/v1/chat/completions", {Authorization: "Bearer " + key},
-      {model: id, messages, max_tokens: 1000}, seconds);
+      {model: id, messages, max_tokens: 1000}, seconds, apiLabels.opencode);
     return result.choices?.[0]?.message?.content;
   }
   const budget: Record<string, number> = {low: 1024, medium: 4096, high: 8192};
@@ -586,7 +580,7 @@ async function modelResponse(model: Model, system: string, user: string, credent
     systemInstruction: {parts: [{text: system}]}, contents: [{role: "user", parts: [{text: user}]}],
     generationConfig: {responseMimeType: "application/json", responseJsonSchema: responseSchema,
       maxOutputTokens: model.effort ? 12288 : 1500, thinkingConfig},
-  }, seconds);
+  }, seconds, apiLabels.gemini);
   return result.candidates?.[0]?.content?.parts?.filter((part: {thought?: boolean}) => !part.thought)
     .map((part: {text?: string}) => part.text).join("");
 }
@@ -605,7 +599,7 @@ export async function testModel(model: Model, credentials: Credentials = {}, fal
       !["claude", "agy"].includes(model.provider) && !credential(model.provider, credentials)) {
     return {status: "missing_credential"};
   }
-  if (["openai", "opencode", "opencode-cli", "gemini"].includes(model.provider) && !model.model) return {status: "missing_model"};
+  if ((apiProviders.includes(model.provider) || model.provider === "opencode-cli") && !model.model) return {status: "missing_model"};
   try {
     selections(await ask(model, "agent", {languages: {}, coverage_issues: ["no_packages_scanned"], findings_count: 0},
       [], credentials, fallback));

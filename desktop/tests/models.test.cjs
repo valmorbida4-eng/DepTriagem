@@ -12,7 +12,7 @@ for (const tool of ["claude", "codex", "opencode", "agy"]) {
 }
 process.on("exit", () => require("node:fs").rmSync(fakeTools, {recursive: true, force: true}));
 const system = require("../../build/electron/system");
-const {modelGuidance, modelPlan, setCredential, credentialStatus, testModel, listModels, triageWithModel} = require("../../build/electron/models");
+const {modelGuidance, modelPlan, modelConfig, setCredential, credentialStatus, testModel, listModels, triageWithModel} = require("../../build/electron/models");
 
 test("pares de provedores independentes, consentimento e inventário local", async t => {
   const calls = [];
@@ -56,7 +56,7 @@ test("valida escolhas e mantém chaves de sessão fora do status", () => {
   const credentials = {};
   assert.throws(() => modelPlan({reviewer: {provider: "other"}}));
   assert.throws(() => modelPlan({reviewer: {provider: "codex", model: "--bad"}}));
-  assert.throws(() => modelPlan({agent: {provider: "opencode", effort: "high"}}));
+  assert.throws(() => modelPlan({agent: {provider: "claude", effort: "invalido"}}));
   setCredential(credentials, "gemini", "fake-test-key");
   assert.equal(credentialStatus(credentials).gemini, true);
   assert.doesNotMatch(JSON.stringify(credentialStatus(credentials)), /fake-test-key/);
@@ -314,4 +314,87 @@ test("OpenCode CLI e Antigravity CLI usam sessões isoladas e parâmetros de esf
   assert.equal(agy.args[agy.args.indexOf("--input-format") + 1], "stream-json");
   assert.match(JSON.parse(agy.options.input).message.content, /previous_checks/);
   assert.equal(agy.args.some(value => value.includes("previous_checks")), false);
+});
+
+const apiEvidence = {languages: {TypeScript: 5}, coverage_issues: ["no_packages_scanned"], findings_count: 0};
+const apiPlan = provider => modelPlan({agent: {provider, model: "x/y"}, reviewer: {provider: "off"}});
+
+test("API compatível usa a origem e a chave do provedor", async t => {
+  const bases = {openrouter: "https://openrouter.ai/api/v1", fireworks: "https://api.fireworks.ai/inference/v1",
+    groq: "https://api.groq.com/openai/v1", zenmux: "https://zenmux.ai/api/v1"};
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    calls.push({url: String(url), headers: request.headers});
+    return Response.json({choices: [{message: {content: JSON.stringify({checks: ["review_lockfiles"]})}}]});
+  });
+  for (const [provider, base] of Object.entries(bases)) {
+    calls.length = 0;
+    const result = await modelGuidance(apiEvidence, apiPlan(provider), true, {[provider]: "fake-" + provider});
+    assert.equal(result.status, "suggestions");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, base + "/chat/completions");
+    assert.equal(calls[0].headers.Authorization, "Bearer fake-" + provider);
+  }
+});
+
+test("API Anthropic usa Messages", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    calls.push({url: String(url), headers: request.headers, body: JSON.parse(request.body)});
+    return Response.json({content: [{type: "text", text: '{"checks":["review_lockfiles"]}'}]});
+  });
+  const result = await modelGuidance(apiEvidence, apiPlan("anthropic"), true, {anthropic: "fake-anthropic"});
+  assert.equal(result.status, "suggestions");
+  assert.equal(calls[0].url, "https://api.anthropic.com/v1/messages");
+  assert.equal(calls[0].headers["x-api-key"], "fake-anthropic");
+  assert.equal(calls[0].headers["anthropic-version"], "2023-06-01");
+  assert.equal(calls[0].body.max_tokens, 1000);
+});
+
+test("erros de API não revelam a chave", async t => {
+  const keys = {groq: "fake-secret-123"};
+  const answer = (body, status) => t.mock.method(globalThis, "fetch", async () => new Response(body, {status}));
+  answer('{"error":"bad key fake-secret-123"}', 401);
+  const denied = await testModel({provider: "groq", model: "a"}, keys);
+  assert.equal(denied.detail, "A Groq API recusou a chave.");
+  assert.doesNotMatch(JSON.stringify(denied), /fake-secret-123/);
+  globalThis.fetch.mock.restore();
+  answer('{"error":"bad key fake-secret-123"}', 429);
+  assert.equal((await testModel({provider: "groq", model: "a"}, keys)).detail,
+    "A Groq API recusou a consulta por limite de uso ou saldo.");
+  globalThis.fetch.mock.restore();
+  answer('{"error":"insufficient credit fake-secret-123"}', 400);
+  const credit = await testModel({provider: "groq", model: "a"}, keys);
+  assert.equal(credit.detail, "A Groq API recusou a consulta por limite de uso ou saldo.");
+  assert.doesNotMatch(JSON.stringify(credit), /fake-secret-123/);
+  assert.equal((await testModel({provider: "groq"}, keys)).status, "missing_model");
+});
+
+test("lista de modelos das APIs", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    calls.push({url: String(url), headers: request.headers});
+    return Response.json({data: [{id: "acme/model-a"}, {id: "acme/model-b"}]});
+  });
+  const fireworks = await listModels("fireworks", {fireworks: "k"});
+  assert.deepEqual(fireworks.models.map(model => model.id), ["acme/model-a", "acme/model-b"]);
+  assert.equal(calls[0].url, "https://api.fireworks.ai/inference/v1/models");
+  assert.equal(calls[0].headers.Authorization, "Bearer k");
+  await listModels("openai", {openai: "k"});
+  assert.equal(calls[1].url, "https://api.openai.com/v1/models");
+});
+
+test("esforço só onde o provedor aceita", async t => {
+  assert.equal(modelConfig({provider: "zenmux", model: "a/b", effort: "high"}).effort, undefined);
+  assert.equal(modelConfig({provider: "groq", model: "a", effort: "high"}).effort, "high");
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({choices: [{message: {content: JSON.stringify({checks: []})}}]});
+  });
+  await testModel({provider: "groq", model: "a", effort: "high"}, {groq: "k"});
+  assert.equal(bodies[0].reasoning_effort, "high");
+  await testModel({provider: "openrouter", model: "a/b", effort: "low"}, {openrouter: "k"});
+  assert.deepEqual(bodies[1].reasoning, {effort: "low"});
+  assert.equal(bodies[1].response_format.type, "json_schema");
 });
