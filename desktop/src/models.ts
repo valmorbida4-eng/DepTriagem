@@ -220,33 +220,22 @@ function openCodeFailure(output: Buffer): Error {
   return new Error("OpenCode CLI indisponível.");
 }
 
-async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: number, localPort?: number) {
+async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: number) {
   const id = model.model;
   if (!id || !modelId.test(id)) throw new Error("Informe o ID do modelo do OpenCode.");
   const [provider] = id.split("/");
   const tool = await openCodeTool(cwd);
-  const auth = localPort === undefined ? await openCodeAuth(tool, cwd) : {};
-  if (localPort === undefined && (!id.includes("/") ||
-    !(Object.hasOwn(openCodeKeys, provider) || connectedOpenCodeProviders(auth).includes(provider)))) {
+  const auth = await openCodeAuth(tool, cwd);
+  if (!id.includes("/") || !(Object.hasOwn(openCodeKeys, provider) || connectedOpenCodeProviders(auth).includes(provider))) {
     throw new Error("Informe provedor/modelo de um provedor integrado do OpenCode CLI.");
   }
-  const {program, env} = await openCodeSession(cwd, tool, localPort === undefined ? [provider] : [], auth);
-  if (localPort !== undefined) {
-    env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-      ...JSON.parse(env.OPENCODE_CONFIG_CONTENT), enabled_providers: ["deptriagem-local"],
-      provider: {"deptriagem-local": {npm: "@ai-sdk/openai-compatible", name: "Servidor local do DepTriagem",
-        options: {baseURL: `http://127.0.0.1:${localPort}/v1`, apiKey: process.env.DEPTRIAGEM_CHAT_TOKEN || "local"},
-        models: {[id]: {name: id, tool_call: false}},
-      }},
-    });
-  }
+  const {program, env} = await openCodeSession(cwd, tool, [provider], auth);
   const attachment = join(cwd, "orientacao.txt");
   await writeFile(attachment, prompt, {flag: "wx", mode: 0o600});
-  const target = localPort === undefined ? id : "deptriagem-local/" + id;
   // 1.x: --pure e --variant. 2.x: servidor privado (--standalone, sem o serviço em segundo plano) e modelo#variante.
   const args = tool.major === 1
-    ? ["run", "--pure", "--format", "json", "--model", target, ...(model.effort ? ["--variant", model.effort] : [])]
-    : ["run", "--standalone", "--format", "json", "--model", model.effort ? `${target}#${model.effort}` : target];
+    ? ["run", "--pure", "--format", "json", "--model", id, ...(model.effort ? ["--variant", model.effort] : [])]
+    : ["run", "--standalone", "--format", "json", "--model", model.effort ? `${id}#${model.effort}` : id];
   args.push("--file", attachment, "--", "Responda à orientação no arquivo anexado.");
   const runResult = await run(program, args, {cwd, env, timeout, limit: 256 * 1024});
   if (runResult.code) throw openCodeFailure(runResult.output);
@@ -255,22 +244,16 @@ async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: n
 }
 
 export function deciderProvider(mode: DeciderConfig["mode"]): Provider {
-  return mode === "opencode" || mode === "opencode-local" ? "opencode-cli"
+  return mode === "opencode" ? "opencode-cli"
     : mode === "opencode-zen" ? "opencode" : externalDecider(mode) ? mode as Provider : "off";
 }
 
 export function triageWithModel(report: string, config: DeciderConfig, threshold?: number, note?: Chat, allowExternal = false,
   credentials: Credentials = {}, analysis = false) {
-  if (!externalDecider(config.mode) && config.mode !== "opencode-local") return triage(report, config, threshold, note, {analysis});
+  if (!externalDecider(config.mode)) return triage(report, config, threshold, note, {analysis});
   return triage(report, config, threshold, note, {analysis, allowExternal, runModel: async (messages, responseSchema) => {
     const model = modelConfig({provider: deciderProvider(config.mode), model: config.model, effort: config.effort});
-    if (config.mode !== "opencode-local") {
-      return modelResponse(model, messages[0].content, messages[1].content, credentials, responseSchema, "deptriagem_routing");
-    }
-    const cwd = await mkdtemp(join(tmpdir(), "deptriagem-opencode-decision-"));
-    try {
-      return await runOpenCode(model, messages.map(message => message.content).join("\n"), cwd, 120_000, port(config.port, 8080));
-    } finally { await rm(cwd, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}); }
+    return modelResponse(model, messages[0].content, messages[1].content, credentials, responseSchema, "deptriagem_routing");
   }});
 }
 

@@ -315,7 +315,7 @@ export function sharedHandlers(host: Host) {
     ]),
     "triage:run": (value: Input) => {
       const decider = deciderConfig(value.decider);
-      const note = value.note === true ? decider.mode === "chat" || decider.mode === "opencode-local" ?
+      const note = value.note === true ? decider.mode === "chat" ?
         {port: decider.port, model: decider.model} : chatInput(value.launcherChat) : undefined;
       return triageWithModel(string(value.report), decider, undefined, note, value.allowExternal === true, {...credentials});
     },
@@ -331,7 +331,7 @@ export function sharedHandlers(host: Host) {
     },
     "triage:models": async (value: Input) => {
       const decider = deciderConfig(value.decider);
-      if (decider.mode === "opencode-local" || decider.mode === "chat") {
+      if (decider.mode === "chat") {
         return {source: "Servidor local em 127.0.0.1", models: (await localModels(decider.port)).map(id => ({id, label: id}))};
       }
       return listModels(deciderProvider(decider.mode), {...credentials});

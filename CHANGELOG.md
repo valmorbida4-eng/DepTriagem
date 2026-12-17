@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## Não lançado
+
+- Remove do Decisor a opção **OpenCode CLI · servidor local** (`--decider opencode-local`); a opção restante passa a se chamar só **OpenCode CLI**. Para um modelo local, use **Modelo local via API de chat**, que chama o mesmo `/v1/chat/completions`. Configurações salvas com o modo antigo passam para a API de chat com a mesma porta e o mesmo modelo.
+
 ## 0.13.3
 
 - Suporta o OpenCode CLI 2.x no Agente, no Revisor e no Decisor, além da 1.x. Na 2.x, o DepTriagem usa as chaves salvas com `opencode auth login` (lidas por `opencode auth export`), roda a consulta num servidor privado (`--standalone`) e passa o esforço como variante do modelo. Erros do provedor, como chave recusada ou limite de uso, aparecem com uma mensagem própria em vez de "OpenCode CLI indisponível".

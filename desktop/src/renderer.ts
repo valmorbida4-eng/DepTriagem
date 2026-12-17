@@ -804,12 +804,11 @@ const deciderProviders: Record<string, string> = {
   codex: "codex", claude: "claude", openai: "openai", agy: "agy", gemini: "gemini", opencode: "opencode-cli", "opencode-zen": "opencode",
 };
 const externalDecider = (mode: string) => Object.hasOwn(deciderProviders, mode);
-const deciderUsesModel = (mode: string) => externalDecider(mode) || mode === "opencode-local";
+const deciderUsesModel = externalDecider;
 function triageDecider(): DeciderChoice {
   const mode = value("triage-decider-mode");
   if (deciderUsesModel(mode)) return {mode, model: value("triage-opencode-model"),
-    effort: externalDecider(mode) ? value("triage-model-effort") || undefined : undefined,
-    port: mode === "opencode-local" ? numeric("triage-opencode-port") : undefined};
+    effort: value("triage-model-effort") || undefined};
   const selectedPort = mode === "chat" ? "triage-chat-port" : mode === "systemone" ? "triage-systemone-port" : "decider-port";
   return {mode, port: numeric(selectedPort), model: mode === "chat" ? value("triage-chat-model") : undefined};
 }
@@ -853,10 +852,9 @@ function refreshTriageDecider() {
   field("triage-systemone-fields").hidden = mode !== "systemone";
   field("triage-chat-fields").hidden = mode !== "chat";
   field("triage-opencode-fields").hidden = !deciderUsesModel(mode);
-  field("triage-opencode-port-field").hidden = mode !== "opencode-local";
   const provider = deciderProviders[mode];
   field("triage-key-field").hidden = !Object.hasOwn(availableKeys, provider);
-  field("triage-opencode-search").hidden = mode !== "opencode-local" && !modelListings.includes(provider);
+  field("triage-opencode-search").hidden = !modelListings.includes(provider);
   field<HTMLInputElement>("triage-opencode-model").placeholder = mode === "opencode" ? "provedor/modelo" : "ID do modelo";
   showDeciderEfforts();
   const hints: Record<string, string> = {
@@ -864,7 +862,6 @@ function refreshTriageDecider() {
     systemone: "Usa /v1/systemone em 127.0.0.1. Inicie o servidor SystemOne antes do teste.",
     chat: "Usa /v1/chat/completions em 127.0.0.1. Inicie o servidor do modelo local antes do teste.",
     opencode: "Escolha provedor/modelo entre os provedores integrados do OpenCode CLI 1.x ou 2.x.",
-    "opencode-local": "Inicie o servidor local que expõe o modelo por /v1/chat/completions e informe a porta.",
   };
   setText("triage-decider-help", hints[mode] ?? providerHelp[provider] ?? "");
   setText("triage-decider-status", "");
@@ -876,7 +873,7 @@ field("triage-decider-mode").addEventListener("change", () => {
   refreshTriageDecider();
 });
 field("report").addEventListener("input", resetTriageConsent);
-for (const id of ["triage-systemone-port", "triage-chat-port", "triage-chat-model", "decider-port", "triage-opencode-port", "triage-opencode-model"]) {
+for (const id of ["triage-systemone-port", "triage-chat-port", "triage-chat-model", "decider-port", "triage-opencode-model"]) {
   field(id).addEventListener("input", () => { setText("triage-decider-status", ""); resetTriageConsent(); });
 }
 field("triage-opencode-search").addEventListener("click", () => {
@@ -1487,7 +1484,9 @@ async function initialize() {
   field<HTMLInputElement>("scanner-path").value = state.settings.scanner || "";
   field<HTMLInputElement>("reports-path").value = state.settings.reports_dir || "";
   for (const tool of cliTools) field<HTMLInputElement>("tool-" + tool).value = state.settings.tools?.[tool] || "";
-  const decider = state.settings.triage_decider;
+  const stored = state.settings.triage_decider;
+  // O modo "opencode-local" saiu na 0.13.4; o equivalente é a API de chat na mesma porta e com o mesmo modelo.
+  const decider = stored?.mode === "opencode-local" ? {mode: "chat", port: stored.port, model: stored.model} : stored;
   if (decider && (["launcher", "systemone", "chat"].includes(decider.mode) || deciderUsesModel(decider.mode))) {
     savedDecider = decider;
     field<HTMLSelectElement>("triage-decider-mode").value = decider.mode;
@@ -1498,7 +1497,6 @@ async function initialize() {
       field<HTMLInputElement>("triage-systemone-port").value = String(decider.port ?? 8090);
     } else if (deciderUsesModel(decider.mode)) {
       field<HTMLInputElement>("triage-opencode-model").value = decider.model ?? "";
-      field<HTMLInputElement>("triage-opencode-port").value = String(decider.port ?? 8080);
     }
   }
   refreshTriageDecider();

@@ -150,11 +150,11 @@ Para triagem sem o Launcher, use `triage RELATO.txt --decider systemone --decide
 ou `triage RELATO.txt --decider chat --decider-port 8080 --decider-model ID`.
 Para incluir a sugestão do Decisor na análise de dependências, passe
 `--decider` e as opções correspondentes a `analyze`.
-Para usar o OpenCode com modelo local, selecione **OpenCode CLI · servidor
-local** no Decisor e informe a porta e o ID oferecidos pelo servidor de chat.
-Se o Kev estiver disponível exclusivamente por SystemOne, selecione **Servidor
-SystemOne local**. Na CLI, use `--decider opencode-local` para o modo local ou
-`--decider opencode --allow-external` para um provedor integrado.
+Para um modelo local no Decisor, selecione **Modelo local via API de chat** e
+informe a porta e o ID oferecidos pelo servidor de chat. Se o Kev estiver
+disponível exclusivamente por SystemOne, selecione **Servidor SystemOne local**.
+Na CLI, use `--decider opencode --allow-external` para um provedor integrado
+do OpenCode CLI.
 
 ```powershell
 $DepTriagemCli = "$env:LOCALAPPDATA\Programs\DepTriagem\resources\deptriagem.cmd"

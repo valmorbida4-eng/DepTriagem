@@ -34,7 +34,7 @@ const help = `DepTriagem ${version}
 Opções de análise: --scanner, --catalog-dir, --model-guidance,
 --chat-port, --chat-model e --chat-timeout.
 --agent e --reviewer selecionam launcher|openai|codex|claude|opencode-cli|agy|opencode|gemini|off.
---decider seleciona systemone|chat|codex|claude|opencode|opencode-local|agy|openai|opencode-zen|gemini.
+--decider seleciona systemone|chat|codex|claude|opencode|agy|openai|opencode-zen|gemini.
 Na análise, --decider é opcional e sugere uma fila para revisão dos resultados.
 Use --agent-model, --reviewer-model, --agent-effort ou --reviewer-effort
 e --agent-port ou --reviewer-port
@@ -138,7 +138,7 @@ export async function main(args: string[]) {
     case "triage": {
       if (!action) throw new Error("Informe o arquivo de relato.");
       const decider = deciderChoice();
-      const noteConfig = decider.mode === "chat" || decider.mode === "opencode-local" ? {...chat, port: Number(values["chat-port"] || decider.port || 8080),
+      const noteConfig = decider.mode === "chat" ? {...chat, port: Number(values["chat-port"] || decider.port || 8080),
         model: values["chat-model"] || decider.model || chat.model} : chat;
       const result = await triageWithModel(await readRelato(action), decider, Number(values.threshold || .8),
         values.note ? noteConfig : undefined, values["allow-external"]);

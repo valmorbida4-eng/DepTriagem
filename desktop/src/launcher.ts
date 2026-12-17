@@ -9,7 +9,7 @@ export interface Chat { port?: number; model?: string; seconds?: number; serverT
 export interface TriageResult {queue: string; reason: string; detail?: string; probabilities?: Record<string, number>; note?: string; note_unavailable?: boolean}
 export class ModelExecutionError extends Error {}
 export const externalDeciderModes = ["codex", "claude", "opencode", "agy", "openai", "opencode-zen", "gemini"] as const;
-export const deciderModes = ["launcher", "systemone", "chat", "opencode-local", ...externalDeciderModes] as const;
+export const deciderModes = ["launcher", "systemone", "chat", ...externalDeciderModes] as const;
 export interface DeciderConfig {mode: typeof deciderModes[number]; port?: number; model?: string; effort?: string}
 export const externalDecider = (mode: string) => (externalDeciderModes as readonly string[]).includes(mode);
 const queues = {
@@ -26,9 +26,10 @@ type Routing = {choice: string; probabilities: Record<string, number>};
 
 export function deciderConfig(value: unknown): DeciderConfig {
   const input = (value ?? {}) as Partial<DeciderConfig>;
-  const mode = input.mode ?? "launcher";
+  // "opencode-local" (OpenCode CLI · servidor local) saiu na 0.13.4: chamava o mesmo /v1/chat/completions do modo chat.
+  const mode = (input.mode as string) === "opencode-local" ? "chat" : input.mode ?? "launcher";
   if (!deciderModes.includes(mode)) throw new Error("Tipo de Decisor inválido.");
-  const hasModel = mode === "chat" || mode === "opencode-local" || externalDecider(mode);
+  const hasModel = mode === "chat" || externalDecider(mode);
   const model = hasModel && typeof input.model === "string" ? input.model.trim() : "";
   if (model.length > 120 || /[\x00-\x1f\x7f]/.test(model)) throw new Error("ID do modelo do Decisor inválido.");
   const effort = externalDecider(mode) && typeof input.effort === "string" ? input.effort.trim() : "";
@@ -182,7 +183,7 @@ export async function reviewerChat(primary: Chat = {}, connection?: {port?: numb
 type RoutingMessages = {role: string; content: string}[];
 async function decide(report: string, config: DeciderConfig, criteria: Record<string, string>,
   runModel?: (messages: RoutingMessages, schema: object) => Promise<string>): Promise<Routing> {
-  if (config.mode === "chat" || config.mode === "opencode-local" || externalDecider(config.mode)) {
+  if (config.mode === "chat" || externalDecider(config.mode)) {
     const keys = Object.keys(criteria);
     const schema = {type: "object", additionalProperties: false, required: ["choice", "probabilities"], properties: {
       choice: {type: "string", enum: keys},

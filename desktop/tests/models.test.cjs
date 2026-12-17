@@ -166,24 +166,6 @@ test("usa a configuração de modelo no Decisor e exige autorização para o rel
   assert.match(calls[0].payload.input, /Relato fictício/);
 });
 
-test("o Decisor OpenCode local registra somente o servidor loopback escolhido", async t => {
-  const runs = [];
-  t.mock.method(system, "run", async (_program, args, options) => {
-    runs.push({args, options});
-    const text = JSON.stringify({choice: "functional_bug", probabilities: {functional_bug: .91, security: .04, needs_review: .05}});
-    return {code: 0, diagnostics: "", output: Buffer.from(args[0] === "--version" ? "1.19.5"
-      : JSON.stringify({type: "text", part: {text}}))};
-  });
-  const result = await triageWithModel("Relato fictício", {mode: "opencode-local", port: 8077, model: "kev-fixture"});
-  assert.equal(result.queue, "functional_bug");
-  const {args, options} = runs[1];
-  assert.equal(args[args.indexOf("--model") + 1], "deptriagem-local/kev-fixture");
-  const config = JSON.parse(options.env.OPENCODE_CONFIG_CONTENT);
-  assert.equal(config.provider["deptriagem-local"].options.baseURL, "http://127.0.0.1:8077/v1");
-  assert.deepEqual(config.enabled_providers, ["deptriagem-local"]);
-  assert.deepEqual(config.permission, {"*": "deny"});
-});
-
 test("o catálogo OpenCode inclui conexões por chave e mantém provedores após os primeiros 500 modelos", async t => {
   const fixture = await mkdtemp(join(tmpdir(), "deptriagem-opencode-catalog-test-"));
   const previous = process.env.XDG_DATA_HOME;

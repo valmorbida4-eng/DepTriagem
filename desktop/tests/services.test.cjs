@@ -95,6 +95,9 @@ test("classifica por SystemOne ou chat local sem consultar o controle do Launche
   assert.deepEqual(await launcher.triage("Relato fictício", {mode: "chat", model: "resposta-invalida"}),
     {queue: "needs_review", reason: "decider_unavailable"});
   assert.throws(() => launcher.deciderConfig({mode: "outra-api"}));
+  // Configuração salva antes da 0.13.4 com "OpenCode CLI · servidor local" vira a API de chat equivalente.
+  assert.deepEqual(launcher.deciderConfig({mode: "opencode-local", port: 8077, model: "kev-fixture"}),
+    {mode: "chat", port: 8077, model: "kev-fixture", effort: undefined});
 });
 
 test("o Decisor da análise recebe apenas o resumo agregado e preserva o relatório do scanner", async t => {
