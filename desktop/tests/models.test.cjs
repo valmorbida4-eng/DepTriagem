@@ -474,3 +474,24 @@ test("busca no Decisor marca modelos de decisão", async t => {
   assert.equal(analysis.models.some(model => model.id === "typesafe/jev-1.14"), false);
   assert.equal(calls.filter(call => call.url.includes("output_modalities")).length, 1);
 });
+
+test("ID nas duas listas do Decisor sai uma vez com decision", async t => {
+  decisionFetch(t);
+  t.mock.method(globalThis, "fetch", async url => String(url).includes("output_modalities=decisions")
+    ? Response.json(jevList) : Response.json({data: [{id: "typesafe/jev-1.14"}, {id: "acme/chat-1"}]}));
+  const {models} = await listModels("openrouter", {openrouter: "k"}, "decider");
+  const same = models.filter(model => model.id === "typesafe/jev-1.14");
+  assert.equal(same.length, 1);
+  assert.equal(same[0].decision, true);
+});
+
+test("Decisor OpenRouter com modelo de decisão e sem chave não chama a API", async t => {
+  const calls = decisionFetch(t);
+  const saved = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  t.after(() => { if (saved !== undefined) process.env.OPENROUTER_API_KEY = saved; });
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {});
+  assert.equal(result.reason, "decider_unavailable");
+  assert.ok(result.detail);
+  assert.equal(calls.some(call => call.url.endsWith("/decisions") || call.url.endsWith("/chat/completions")), false);
+});

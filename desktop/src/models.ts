@@ -239,7 +239,7 @@ export function triageWithModel(report: string, config: DeciderConfig, threshold
       const key = credential("openrouter", credentials);
       if (!key) throw new ModelExecutionError("Cadastre a chave da OpenRouter API ou defina OPENROUTER_API_KEY.");
       if ((await openRouterDecisionModels()).some(item => item.id === config.model)) {
-        return openRouterDecide(key, config.model ?? "", request.report, request.criteria, 60);
+        return openRouterDecide(key, config.model ?? "", request.report, request.criteria, model.seconds ?? (model.effort ? 120 : 60));
       }
     }
     return modelResponse(model, messages[0].content, messages[1].content, credentials, responseSchema, "deptriagem_routing");
@@ -428,7 +428,7 @@ export async function listModels(provider: Provider, credentials: Credentials = 
     else if (provider === "gemini") models = await geminiModelIds(key);
     else {
       models = await compatModels(provider as CompatProvider, key);
-      if (provider === "openrouter" && area === "decider") models = [...models, ...await openRouterDecisionModels()];
+      if (provider === "openrouter" && area === "decider") models = [...await openRouterDecisionModels(), ...models];
     }
     source = `Catálogo da ${apiLabels[provider]}`;
   } else if (provider === "claude") {
