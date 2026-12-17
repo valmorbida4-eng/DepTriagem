@@ -39,8 +39,28 @@ require("../build/electron/main.js");
         theme: document.documentElement.dataset.theme, require: typeof window.require,
         analyzed: !document.querySelector('#page-projects').hidden, version: document.querySelector('#version').textContent};
     })()`);
-    assert.deepEqual(actual, {visible: true, models: true, providers: 9, consent: true,
+    assert.deepEqual(actual, {visible: true, models: true, providers: 14, consent: true,
       theme: "dark", require: "undefined", analyzed: true, version: "· v" + require("../package.json").version});
+    const origins = await window.webContents.executeJavaScript(`(() => {
+      document.querySelector('[data-group=settings]').click();
+      document.querySelector('[data-page=models]').click();
+      const select = document.querySelector('#model-roles [data-field=provider]');
+      const section = () => !document.querySelector('#model-roles [data-section=key]').hidden;
+      const pick = value => { select.value = value; select.dispatchEvent(new Event('change')); return section(); };
+      const mode = document.querySelector('#triage-decider-mode');
+      const decider = value => { mode.value = value; mode.dispatchEvent(new Event('change'));
+        return !document.querySelector('#triage-key-field').hidden; };
+      const initial = {provider: select.value, mode: mode.value};
+      const result = {groups: [...select.querySelectorAll('optgroup')].map(group => group.label),
+        deciderGroups: [...mode.querySelectorAll('optgroup')].map(group => group.label),
+        claude: pick('claude'), openrouter: pick('openrouter'), agy: decider('agy'), groq: decider('groq'),
+        label: document.querySelector('#model-roles [data-section=key] label').firstChild.textContent};
+      pick(initial.provider); decider(initial.mode);
+      document.querySelector('[data-group=analysis]').click();
+      return result;
+    })()`);
+    assert.deepEqual(origins, {groups: ["Local", "CLI", "API"], deciderGroups: ["Local", "CLI", "API"],
+      claude: false, openrouter: true, agy: false, groq: true, label: "Chave da API"});
     assert.equal(await window.webContents.executeJavaScript("window.deptriagem.invoke('system:exec').then(() => false, () => true)"), true);
     ipcMain.removeHandler("project:analyze");
     let call;

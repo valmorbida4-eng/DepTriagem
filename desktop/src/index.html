@@ -173,16 +173,27 @@
     <fieldset aria-labelledby="triage-decider-heading">
       <legend id="triage-decider-heading">Decisor</legend>
       <label>Origem do Decisor<select id="triage-decider-mode">
-        <option value="launcher">Llama Desktop Launcher</option>
-        <option value="systemone">Servidor SystemOne local</option>
-        <option value="chat">Modelo local via API de chat</option>
-        <option value="opencode">OpenCode CLI</option>
-        <option value="codex">Codex CLI</option>
-        <option value="claude">Claude Code CLI</option>
-        <option value="agy">Antigravity CLI (agy)</option>
-        <option value="openai">ChatGPT / OpenAI API</option>
-        <option value="opencode-zen">OpenCode Zen API</option>
-        <option value="gemini">Gemini API</option>
+        <optgroup label="Local">
+          <option value="launcher">Llama Desktop Launcher</option>
+          <option value="systemone">Servidor SystemOne local</option>
+          <option value="chat">Modelo local via API de chat</option>
+        </optgroup>
+        <optgroup label="CLI">
+          <option value="codex">Codex CLI</option>
+          <option value="claude">Claude Code CLI</option>
+          <option value="opencode">OpenCode CLI</option>
+          <option value="agy">Antigravity CLI (agy)</option>
+        </optgroup>
+        <optgroup label="API">
+          <option value="anthropic">Anthropic API</option>
+          <option value="openai">ChatGPT / OpenAI API</option>
+          <option value="gemini">Gemini API</option>
+          <option value="opencode-zen">OpenCode Zen API</option>
+          <option value="openrouter">OpenRouter API</option>
+          <option value="fireworks">Fireworks API</option>
+          <option value="groq">Groq API</option>
+          <option value="zenmux">ZenMux API</option>
+        </optgroup>
       </select></label>
       <div id="triage-systemone-fields" class="columns line" hidden>
         <label>Porta do SystemOne<input id="triage-systemone-port" type="number" min="1" max="65535" value="8090"></label>
@@ -198,8 +209,8 @@
         </div>
         <label id="triage-model-effort-field" hidden>Esforço do modelo<select id="triage-model-effort"></select></label>
         <div id="triage-key-field" hidden>
-          <label>Chave para esta sessão<input type="password" id="triage-model-key" maxlength="4096" autocomplete="off"></label>
-          <div class="actions"><button id="triage-use-key">Usar chave</button><button id="triage-clear-key">Limpar chave da sessão</button></div>
+          <label>Chave da API<input type="password" id="triage-model-key" maxlength="4096" autocomplete="off"></label>
+          <div class="actions"><button id="triage-use-key">Salvar</button><button id="triage-clear-key">Remover</button></div>
         </div>
       </div>
       <p id="triage-decider-help" class="muted"></p>
@@ -280,11 +291,18 @@
       <fieldset>
         <legend></legend>
         <label>Provedor<select data-field="provider">
-          <option value="off">Desativado</option><option value="launcher">Llama Desktop Launcher</option>
-          <option value="openai">ChatGPT / OpenAI API</option><option value="codex">Codex CLI</option>
-          <option value="claude">Claude Code CLI</option><option value="opencode-cli">OpenCode CLI</option>
-          <option value="agy">Antigravity CLI (agy)</option><option value="opencode">OpenCode Zen API</option>
-          <option value="gemini">Gemini API</option>
+          <option value="off">Desativado</option>
+          <optgroup label="Local"><option value="launcher">Llama Desktop Launcher</option></optgroup>
+          <optgroup label="CLI">
+            <option value="codex">Codex CLI</option><option value="claude">Claude Code CLI</option>
+            <option value="opencode-cli">OpenCode CLI</option><option value="agy">Antigravity CLI (agy)</option>
+          </optgroup>
+          <optgroup label="API">
+            <option value="anthropic">Anthropic API</option><option value="openai">ChatGPT / OpenAI API</option>
+            <option value="gemini">Gemini API</option><option value="opencode">OpenCode Zen API</option>
+            <option value="openrouter">OpenRouter API</option><option value="fireworks">Fireworks API</option>
+            <option value="groq">Groq API</option><option value="zenmux">ZenMux API</option>
+          </optgroup>
         </select></label>
         <div class="field-action" data-section="model">
           <label>ID do modelo<input data-field="model" spellcheck="false" maxlength="120"></label>
@@ -293,8 +311,8 @@
         <label data-section="effort" hidden>Esfor&ccedil;o<select data-field="effort"></select></label>
         <p data-field="help" class="muted"></p>
         <div data-section="key" hidden>
-          <label>Chave para esta sess&atilde;o<input data-field="key" type="password" autocomplete="off" maxlength="4096"></label>
-          <div class="actions"><button data-field="apply">Usar chave</button><button data-field="clear">Limpar chave da sess&atilde;o</button></div>
+          <label>Chave da API<input data-field="key" type="password" autocomplete="off" maxlength="4096"></label>
+          <div class="actions"><button data-field="apply">Salvar</button><button data-field="clear">Remover</button></div>
         </div>
         <div class="actions"><button data-field="test">Testar com dados fict&iacute;cios</button></div>
         <p data-field="status" class="muted" role="status"></p>

@@ -237,17 +237,39 @@ function modelStatusText(result: ModelOutcome) {
 const providerHelp: Record<string, string> = {
   off: "Este papel est\u00e1 desativado.",
   launcher: "Defina o modelo e a porta na aba Launcher.",
-  openai: "Informe o ID do modelo e use uma chave OPENAI_API_KEY.",
   codex: "Usa o login ou a chave j\u00e1 configurados no Codex CLI. ID do modelo opcional.",
-  claude: "Usa a sessão do Claude Code ou a chave ANTHROPIC_API_KEY, quando configurada.",
+  claude: "Usa o login ou a chave j\u00e1 configurados no Claude Code CLI. ID do modelo opcional.",
   "opencode-cli": "Requer OpenCode CLI 1.x ou 2.x. Informe provedor/modelo e configure a credencial do provedor no CLI ou no ambiente.",
-  agy: "Usa a sessão do Antigravity CLI (agy) ou a chave GEMINI_API_KEY, quando configurada.",
-  opencode: "Use um modelo do OpenCode Zen compat\u00edvel com Chat Completions e uma chave OPENCODE_API_KEY.",
-  gemini: "Informe o ID do modelo e use uma chave GEMINI_API_KEY.",
+  agy: "Usa o login ou a chave j\u00e1 configurados no Antigravity CLI. ID do modelo opcional.",
 };
+// R\u00f3tulo e vari\u00e1vel de ambiente de cada API; o texto de ajuda sai desta tabela.
+const apiInfo: Record<string, {label: string; env: string}> = {
+  anthropic: {label: "Anthropic API", env: "ANTHROPIC_API_KEY"}, openai: {label: "ChatGPT / OpenAI API", env: "OPENAI_API_KEY"},
+  gemini: {label: "Gemini API", env: "GEMINI_API_KEY"}, opencode: {label: "OpenCode Zen API", env: "OPENCODE_API_KEY"},
+  openrouter: {label: "OpenRouter API", env: "OPENROUTER_API_KEY"}, fireworks: {label: "Fireworks API", env: "FIREWORKS_API_KEY"},
+  groq: {label: "Groq API", env: "GROQ_API_KEY"}, zenmux: {label: "ZenMux API", env: "ZENMUX_API_KEY"},
+};
+for (const [provider, {label, env}] of Object.entries(apiInfo)) {
+  providerHelp[provider] = `Informe o ID do modelo e salve a chave da ${label} ou defina ${env}.`;
+}
 const providerLabel = (provider: string) => [...controlFor<HTMLSelectElement>("agent", "provider").options]
   .find(option => option.value === provider)?.text ?? provider;
-let availableKeys: Record<string, boolean> = {};
+type KeyState = "saved" | "session" | "env" | "missing";
+type KeyArea = "analysis" | "decider";
+const keyStateText: Record<KeyState, string> = {saved: "Chave salva", session: "Chave desta sess\u00e3o",
+  env: "Chave da vari\u00e1vel de ambiente", missing: "Sem chave"};
+let availableKeys: Record<KeyArea, Record<string, KeyState>> = {analysis: {}, decider: {}};
+let apiProviders: string[] = [];
+const isApi = (provider: string) => apiProviders.includes(provider);
+const keyLine = (area: KeyArea, provider: string) =>
+  isApi(provider) ? " " + keyStateText[availableKeys[area][provider] ?? "missing"] + "." : "";
+async function loadKeys() {
+  try {
+    const [analysis, decider] = await Promise.all([invoke<Record<string, KeyState>>("model:credentials", {area: "analysis"}),
+      invoke<Record<string, KeyState>>("model:credentials", {area: "decider"})]);
+    availableKeys = {analysis, decider};
+  } catch { availableKeys = {analysis: {}, decider: {}}; }
+}
 const projectProvider = (role: ModelRole) => field<HTMLSelectElement>("project-" + role + "-provider");
 let savedModels: ModelChoices = {agent: {provider: "launcher"}, reviewer: {provider: "off"}};
 let localReviewer: {model?: string; port?: number} | undefined;
@@ -307,7 +329,7 @@ function refreshAnalysisChoices(resetConsent = true) {
   field("external-consent").hidden = !needsConsent;
   if (resetConsent || !needsConsent) field<HTMLInputElement>("allow-external").checked = false;
 }
-interface ListedModel {id: string; label: string; efforts?: string[]}
+interface ListedModel {id: string; label: string; efforts?: string[]; decision?: boolean}
 const modelCatalogs = new Map<string, ListedModel[]>();
 let modelListings: string[] = [];
 const modelPicker = field<HTMLDialogElement>("model-picker");
@@ -469,17 +491,18 @@ function refreshModels(resetConsent = true) {
     const {provider, effort} = choices[role];
     const set = modelFields.get(role)!;
     const sections = {model: provider !== "off" && provider !== "launcher",
-      effort: provider !== "launcher" && Boolean(availableEfforts[provider]?.length), key: Object.hasOwn(availableKeys, provider)};
+      effort: provider !== "launcher" && Boolean(availableEfforts[provider]?.length), key: isApi(provider)};
     for (const [section, visible] of Object.entries(sections)) {
       set.querySelector<HTMLElement>('[data-section="' + section + '"]')!.hidden = !visible;
     }
-    controlFor(role, "help").textContent = providerHelp[provider] +
-      (availableKeys[provider] ? " Chave dispon\u00edvel." : "");
+    controlFor(role, "help").textContent = providerHelp[provider] + keyLine("analysis", provider);
     renderEffort(role, provider, effort ?? "");
     controlFor(role, "search").hidden = !modelListings.includes(provider);
   }
   refreshAnalysisChoices(resetConsent);
 }
+const savedText = (saved: boolean, state?: KeyState) => !saved ? "Chave removida."
+  : state === "session" ? "Chave guardada s\u00f3 nesta sess\u00e3o." : "Chave salva.";
 for (const role of Object.keys(modelRoles) as ModelRole[]) {
   const item = field<HTMLTemplateElement>("model-role").content.firstElementChild!.cloneNode(true) as HTMLFieldSetElement;
   modelFields.set(role, item);
@@ -502,11 +525,12 @@ for (const role of Object.keys(modelRoles) as ModelRole[]) {
     input.value = "";
     if (action === "apply" && !key) return;
     try {
-      availableKeys = await invoke("model:credential", {provider: modelChoice(role).provider, key});
-      modelCatalogs.delete(modelChoice(role).provider);
+      const provider = modelChoice(role).provider;
+      availableKeys.analysis = await invoke("model:credential", {area: "analysis", provider, key});
+      modelCatalogs.delete(provider);
       testResults.clear();
       refreshModels();
-      setStatus(action === "apply" ? "Chave dispon\u00edvel nesta sess\u00e3o." : "Chave da sess\u00e3o removida.");
+      setStatus(savedText(action === "apply", availableKeys.analysis[provider]));
     } catch (error) { setStatus((error as Error).message, true); }
   });
   controlFor(role, "test").addEventListener("click", () => void runModelTest(role));
@@ -802,6 +826,7 @@ const queueLabels: Record<string, string> = {security: "Segurança", functional_
   needs_review: "Revisão humana", priority_review: "Priorizar revisão", routine_review: "Revisão de rotina"};
 const deciderProviders: Record<string, string> = {
   codex: "codex", claude: "claude", openai: "openai", agy: "agy", gemini: "gemini", opencode: "opencode-cli", "opencode-zen": "opencode",
+  anthropic: "anthropic", openrouter: "openrouter", fireworks: "fireworks", groq: "groq", zenmux: "zenmux",
 };
 const externalDecider = (mode: string) => Object.hasOwn(deciderProviders, mode);
 const deciderUsesModel = externalDecider;
@@ -853,7 +878,7 @@ function refreshTriageDecider() {
   field("triage-chat-fields").hidden = mode !== "chat";
   field("triage-opencode-fields").hidden = !deciderUsesModel(mode);
   const provider = deciderProviders[mode];
-  field("triage-key-field").hidden = !Object.hasOwn(availableKeys, provider);
+  field("triage-key-field").hidden = !isApi(provider);
   field("triage-opencode-search").hidden = !modelListings.includes(provider);
   field<HTMLInputElement>("triage-opencode-model").placeholder = mode === "opencode" ? "provedor/modelo" : "ID do modelo";
   showDeciderEfforts();
@@ -863,7 +888,7 @@ function refreshTriageDecider() {
     chat: "Usa /v1/chat/completions em 127.0.0.1. Inicie o servidor do modelo local antes do teste.",
     opencode: "Escolha provedor/modelo entre os provedores integrados do OpenCode CLI 1.x ou 2.x.",
   };
-  setText("triage-decider-help", hints[mode] ?? providerHelp[provider] ?? "");
+  setText("triage-decider-help", (hints[mode] ?? providerHelp[provider] ?? "") + keyLine("decider", provider));
   setText("triage-decider-status", "");
 }
 field("triage-decider-mode").addEventListener("change", () => {
@@ -880,7 +905,7 @@ field("triage-opencode-search").addEventListener("click", () => {
   const decider = triageDecider();
   const provider = deciderProviders[decider.mode];
   void pickModel("Decisor", decider.model, async () => {
-    const result = await invoke<{source: string; models: ListedModel[]}>("triage:models", {decider});
+    const result = await invoke<{source: string; models: ListedModel[]}>("triage:models", {decider, area: "decider"});
     if (provider) modelCatalogs.set(provider, result.models);
     return result;
   }, id => {
@@ -897,11 +922,10 @@ for (const operation of ["use", "clear"]) act("triage-" + operation + "-key", as
   const key = operation === "use" ? input.value.trim() : "";
   input.value = "";
   if (operation === "use" && !key) return;
-  availableKeys = await invoke("model:credential", {provider, key});
+  availableKeys.decider = await invoke("model:credential", {area: "decider", provider, key});
   modelCatalogs.delete(provider);
-  refreshModels();
   refreshTriageDecider();
-  setText("triage-decider-status", key ? "Chave disponível nesta sessão." : "Chave da sessão removida.");
+  setText("triage-decider-status", savedText(Boolean(key), availableKeys.decider[provider]));
 });
 act("save-triage-decider", async () => {
   const decider = triageDecider();
@@ -1450,7 +1474,7 @@ function applyWebMode() {
 }
 
 async function initialize() {
-  const state = await invoke<{version: string; dark: boolean; platform: string; mode?: string; modelEfforts?: Record<string, string[]>; modelListings?: string[]; settings: {theme?: string; catalog_dir?: string;
+  const state = await invoke<{version: string; dark: boolean; platform: string; mode?: string; modelEfforts?: Record<string, string[]>; modelListings?: string[]; apiProviders?: string[]; settings: {theme?: string; catalog_dir?: string;
     scanner?: string; reports_dir?: string; models?: ModelChoices; launcher_models?: Partial<Record<Role, string>>;
     triage_decider?: DeciderChoice; launcher_reviewer?: {model?: string; port?: number}; update_check?: boolean;
     tools?: Record<string, string>}}>("app:state");
@@ -1464,6 +1488,7 @@ async function initialize() {
   Object.assign(launcherChoice, state.settings.launcher_models);
   availableEfforts = state.modelEfforts ?? {};
   modelListings = state.modelListings ?? [];
+  apiProviders = state.apiProviders ?? [];
   if (state.settings.models) for (const role of Object.keys(modelRoles) as ModelRole[]) {
     const choice = state.settings.models[role];
     controlFor<HTMLSelectElement>(role, "provider").value = choice.provider;
@@ -1476,7 +1501,6 @@ async function initialize() {
   field<HTMLInputElement>("launcher-reviewer-port").value = String(localReviewer?.port ?? 8081);
   field<HTMLInputElement>("launcher-reviewer-model").value = localReviewer?.model ?? "";
   for (const role of Object.keys(modelRoles) as ModelRole[]) projectProvider(role).selectedIndex = -1;
-  availableKeys = await invoke("model:credentials");
   refreshModels();
   theme = ({Sistema: "system", Claro: "light", Escuro: "dark"} as Record<string, Theme>)[state.settings.theme || ""] ||
     themeModes.find(mode => mode === state.settings.theme) || "system";
@@ -1504,6 +1528,9 @@ async function initialize() {
   refreshTriageSelection(true);
   field<HTMLInputElement>("automatic-update").checked = state.settings.update_check !== false;
   applyTheme(); field<HTMLButtonElement>("theme-toggle").disabled = false; showPage("projects"); repaintControls();
+  await loadKeys();
+  refreshModels();
+  refreshTriageDecider();
   await Promise.all([loadCatalogs(), webMode || showLastInstall(), invoke<TokenStatus>("launcher:token-status").then(showTokenStatus),
     refreshGithubAccount()]);
   if (webMode) return;
