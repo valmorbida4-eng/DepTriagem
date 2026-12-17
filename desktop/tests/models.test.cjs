@@ -411,3 +411,66 @@ test("Anthropic com esforço envia output_config", async t => {
   assert.deepEqual(bodies[0].output_config, {effort: "high"});
   assert.equal(bodies[0].max_tokens, 8192);
 });
+
+const {resetDecisionModelsCache} = require("../../build/electron/api-providers");
+const jevList = {data: [{id: "typesafe/jev-1.14", name: "Jev"}]};
+const jevAnswer = {answers: {routing: {type: "choice", choice: "security",
+  probabilities: {security: .9, functional_bug: .05, needs_review: .05}}}};
+const decisionFetch = (t, {list = () => Response.json(jevList), decide = () => Response.json(jevAnswer)} = {}) => {
+  resetDecisionModelsCache();
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    const address = String(url);
+    calls.push({url: address, body: request?.body ? JSON.parse(request.body) : undefined, headers: request?.headers});
+    if (address.includes("output_modalities=decisions")) return list();
+    if (address.endsWith("/decisions")) return decide();
+    if (address.endsWith("/models")) return Response.json({data: [{id: "acme/chat-1"}]});
+    return Response.json({choices: [{message: {content: JSON.stringify({choice: "needs_review",
+      probabilities: {security: 0, functional_bug: 0, needs_review: 1}})}}]});
+  });
+  return calls;
+};
+
+test("Decisor OpenRouter usa a Decisions API para modelo de decisão", async t => {
+  const calls = decisionFetch(t);
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(result.queue, "security");
+  const decision = calls.find(call => call.url === "https://openrouter.ai/api/v1/decisions");
+  assert.equal(decision.body.state, "relato");
+  assert.equal(decision.body.questions.routing.type, "choice");
+  assert.equal(decision.headers.Authorization, "Bearer k");
+});
+
+test("recusa do modelo de decisão vai para revisão humana", async t => {
+  const calls = decisionFetch(t, {decide: () => Response.json({answers: {routing: {type: "refusal"}}})});
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(result.queue, "needs_review");
+  assert.equal(result.reason, "decider_unavailable");
+  assert.equal(result.detail, "O modelo de decisão do OpenRouter não devolveu uma escolha.");
+  assert.equal(calls.some(call => call.url.endsWith("/chat/completions")), false);
+});
+
+test("lista de decisão fora do ar não cai no chat", async t => {
+  const calls = decisionFetch(t, {list: () => new Response("x", {status: 503})});
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(result.reason, "decider_unavailable");
+  assert.equal(result.detail, "Não foi possível consultar os modelos de decisão do OpenRouter.");
+  assert.equal(calls.some(call => call.url.endsWith("/chat/completions")), false);
+});
+
+test("modelo de chat no OpenRouter segue pelo chat", async t => {
+  const calls = decisionFetch(t);
+  await triageWithModel("relato", {mode: "openrouter", model: "acme/chat-1"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(calls.some(call => call.url === "https://openrouter.ai/api/v1/chat/completions"), true);
+  assert.equal(calls.some(call => call.url.endsWith("/decisions")), false);
+});
+
+test("busca no Decisor marca modelos de decisão", async t => {
+  const calls = decisionFetch(t);
+  const decider = await listModels("openrouter", {openrouter: "k"}, "decider");
+  assert.equal(decider.models.some(model => model.id === "typesafe/jev-1.14" && model.decision === true), true);
+  assert.equal(decider.models.find(model => model.decision).label, "Jev · decisão");
+  const analysis = await listModels("openrouter", {openrouter: "k"}, "analysis");
+  assert.equal(analysis.models.some(model => model.id === "typesafe/jev-1.14"), false);
+  assert.equal(calls.filter(call => call.url.includes("output_modalities")).length, 1);
+});

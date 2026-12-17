@@ -1,4 +1,4 @@
-import {ModelExecutionError} from "./launcher";
+import {ModelExecutionError, systemOneInstructions} from "./launcher";
 import type {ListedModel} from "./models";
 
 // Fontes (conferidas na documentação oficial de cada provedor):
@@ -109,4 +109,33 @@ export async function anthropicChat(key: string, model: ModelChoice, system: str
   if (!Array.isArray(result.content)) throw new ModelExecutionError("A Anthropic API não retornou uma resposta.");
   return result.content.filter((block: {type?: string}) => block?.type === "text")
     .map((block: {text?: string}) => block.text).join("");
+}
+
+// Decisions API do OpenRouter (openrouter.ai/docs): lista pública de modelos de decisão e POST /decisions.
+const decisionsUrl = compatProviders.openrouter.base + "/models?output_modalities=decisions";
+let decisionCache: {at: number; models: ListedModel[]} | undefined;
+export const resetDecisionModelsCache = () => { decisionCache = undefined; };
+
+export async function openRouterDecisionModels(): Promise<ListedModel[]> {
+  if (decisionCache && Date.now() - decisionCache.at < 10 * 60 * 1000) return decisionCache.models;
+  let response: any;
+  try { response = await providerJson(decisionsUrl, {}, 15, compatProviders.openrouter.label); } catch { response = undefined; }
+  if (!Array.isArray(response?.data)) throw new ModelExecutionError("Não foi possível consultar os modelos de decisão do OpenRouter.");
+  const models: ListedModel[] = response.data.flatMap((row: {id?: unknown; name?: unknown}) => typeof row?.id === "string"
+    ? [{id: row.id, label: `${typeof row.name === "string" ? row.name : row.id} · decisão`, decision: true}] : []);
+  decisionCache = {at: Date.now(), models};
+  return models;
+}
+
+export async function openRouterDecide(key: string, model: string, state: string, criteria: Record<string, string>,
+  seconds: number): Promise<string> {
+  const result = await post(compatProviders.openrouter.base + "/decisions", {Authorization: "Bearer " + key}, {
+    model, state, questions: {routing: {type: "choice", instructions: systemOneInstructions, criteria}},
+  }, seconds, compatProviders.openrouter.label);
+  const routing = result?.answers?.routing;
+  const probabilities = routing?.probabilities;
+  if (routing?.type !== "choice" || typeof routing.choice !== "string" || !probabilities || typeof probabilities !== "object") {
+    throw new ModelExecutionError("O modelo de decisão do OpenRouter não devolveu uma escolha.");
+  }
+  return JSON.stringify({choice: routing.choice, probabilities});
 }

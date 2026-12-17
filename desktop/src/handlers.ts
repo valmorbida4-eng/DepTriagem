@@ -334,7 +334,7 @@ export function sharedHandlers(host: Host) {
       if (decider.mode === "chat") {
         return {source: "Servidor local em 127.0.0.1", models: (await localModels(decider.port)).map(id => ({id, label: id}))};
       }
-      return listModels(deciderProvider(decider.mode), {...credentials});
+      return listModels(deciderProvider(decider.mode), {...credentials}, "decider");
     },
   } satisfies Partial<Record<Channel, Handler>>;
 }

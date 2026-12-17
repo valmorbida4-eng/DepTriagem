@@ -5,7 +5,7 @@ import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {chat, externalDecider, LauncherResponseError, ModelExecutionError, triage, type Chat, type DeciderConfig} from "./launcher";
 import {port, resolveExecutable, run, toolProgram} from "./system";
-import {anthropicChat, compatChat, compatModels, compatProviders, openAiModels, post, providerJson, type CompatProvider} from "./api-providers";
+import {anthropicChat, compatChat, compatModels, compatProviders, openAiModels, openRouterDecide, openRouterDecisionModels, post, providerJson, type CompatProvider} from "./api-providers";
 
 export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini", "anthropic", "openrouter", "fireworks", "groq", "zenmux"] as const;
 export type Provider = typeof providers[number];
@@ -233,8 +233,15 @@ export function deciderProvider(mode: DeciderConfig["mode"]): Provider {
 export function triageWithModel(report: string, config: DeciderConfig, threshold?: number, note?: Chat, allowExternal = false,
   credentials: Credentials = {}, analysis = false) {
   if (!externalDecider(config.mode)) return triage(report, config, threshold, note, {analysis});
-  return triage(report, config, threshold, note, {analysis, allowExternal, runModel: async (messages, responseSchema) => {
+  return triage(report, config, threshold, note, {analysis, allowExternal, runModel: async (messages, responseSchema, request) => {
     const model = modelConfig({provider: deciderProvider(config.mode), model: config.model, effort: config.effort});
+    if (config.mode === "openrouter") {
+      const key = credential("openrouter", credentials);
+      if (!key) throw new ModelExecutionError("Cadastre a chave da OpenRouter API ou defina OPENROUTER_API_KEY.");
+      if ((await openRouterDecisionModels()).some(item => item.id === config.model)) {
+        return openRouterDecide(key, config.model ?? "", request.report, request.criteria, 60);
+      }
+    }
     return modelResponse(model, messages[0].content, messages[1].content, credentials, responseSchema, "deptriagem_routing");
   }});
 }
@@ -408,7 +415,7 @@ async function geminiModelIds(key: string) {
   return models;
 }
 
-export async function listModels(provider: Provider, credentials: Credentials = {}) {
+export async function listModels(provider: Provider, credentials: Credentials = {}, area: "analysis" | "decider" = "analysis") {
   if (!modelListings.includes(provider)) throw new Error("A busca de modelos não está disponível para este provedor.");
   const key = credential(provider, credentials);
   let models: ListedModel[];
@@ -419,7 +426,10 @@ export async function listModels(provider: Provider, credentials: Credentials = 
     else if (provider === "openai") models = await openAiModels("https://api.openai.com/v1/models", key, apiLabels.openai!);
     else if (provider === "opencode") models = await openAiModels("https://opencode.ai/zen/v1/models", key, apiLabels.opencode!);
     else if (provider === "gemini") models = await geminiModelIds(key);
-    else models = await compatModels(provider as CompatProvider, key);
+    else {
+      models = await compatModels(provider as CompatProvider, key);
+      if (provider === "openrouter" && area === "decider") models = [...models, ...await openRouterDecisionModels()];
+    }
     source = `Catálogo da ${apiLabels[provider]}`;
   } else if (provider === "claude") {
     models = key ? await claudeModels(key) : await claudeCliModels();
