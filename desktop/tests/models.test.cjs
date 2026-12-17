@@ -12,7 +12,7 @@ for (const tool of ["claude", "codex", "opencode", "agy"]) {
 }
 process.on("exit", () => require("node:fs").rmSync(fakeTools, {recursive: true, force: true}));
 const system = require("../../build/electron/system");
-const {modelGuidance, modelPlan, modelConfig, setCredential, credentialStatus, testModel, listModels, triageWithModel} = require("../../build/electron/models");
+const {modelGuidance, modelPlan, modelConfig, testModel, listModels, triageWithModel} = require("../../build/electron/models");
 
 test("pares de provedores independentes, consentimento e inventário local", async t => {
   const calls = [];
@@ -52,16 +52,10 @@ test("pares de provedores independentes, consentimento e inventário local", asy
   assert.deepEqual(denied.roles.map(item => item.status), ["external_not_authorized", "suggestions"]);
 });
 
-test("valida escolhas e mantém chaves de sessão fora do status", () => {
-  const credentials = {};
+test("valida escolhas de modelo e esforço", () => {
   assert.throws(() => modelPlan({reviewer: {provider: "other"}}));
   assert.throws(() => modelPlan({reviewer: {provider: "codex", model: "--bad"}}));
   assert.throws(() => modelPlan({agent: {provider: "claude", effort: "invalido"}}));
-  setCredential(credentials, "gemini", "fake-test-key");
-  assert.equal(credentialStatus(credentials).gemini, true);
-  assert.doesNotMatch(JSON.stringify(credentialStatus(credentials)), /fake-test-key/);
-  setCredential(credentials, "gemini", "");
-  assert.equal(credentials.gemini, undefined);
 });
 
 test("envia o esforço no formato de cada API", async t => {
@@ -93,7 +87,10 @@ test("a busca normaliza IDs e usa a capacidade informada no catálogo da Anthrop
       capabilities: {effort: {low: {supported: true}, medium: {supported: false}, high: {supported: true}}}}],
       has_more: true, last_id: "claude-example"});
   });
-  assert.deepEqual(await listModels("claude", {claude: "fake-claude"}), {source: "Catálogo da API Anthropic",
+  const prior = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "fake-claude";
+  t.after(() => { if (prior === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prior; });
+  assert.deepEqual(await listModels("claude"), {source: "Catálogo da API Anthropic",
     models: [{id: "claude-example", label: "Claude Example", efforts: ["low", "high"]}]});
   assert.equal(calls.length, 2);
   assert.equal(calls[0].options.headers["x-api-key"], "fake-claude");
@@ -111,7 +108,10 @@ test("a busca do agy usa a chave da sessão e filtra modelos Gemini de geração
       {name: "models/other", supportedGenerationMethods: ["generateContent"]},
     ]});
   });
-  const result = await listModels("agy", {agy: "fake-agy"});
+  const prior = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "fake-agy";
+  t.after(() => { if (prior === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prior; });
+  const result = await listModels("agy");
   assert.deepEqual(result.models.map(model => model.id), ["gemini-example"]);
 });
 
@@ -297,7 +297,10 @@ test("OpenCode CLI e Antigravity CLI usam sessões isoladas e parâmetros de esf
     return {code: 0, output: Buffer.from(output), diagnostics: ""};
   });
   assert.equal((await testModel({provider: "opencode-cli", model: "openai/example", effort: "high"})).status, "connected");
-  assert.equal((await testModel({provider: "agy", model: "gemini-example", effort: "medium"}, {agy: "fake-agy"})).status, "connected");
+  const priorGemini = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "fake-agy";
+  t.after(() => { if (priorGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = priorGemini; });
+  assert.equal((await testModel({provider: "agy", model: "gemini-example", effort: "medium"}, {gemini: "fake-saved-gemini"})).status, "connected");
   const [, openCode, agy] = runs;
   assert.deepEqual(JSON.parse(openCode.options.env.OPENCODE_AUTH_CONTENT), {openai: {type: "api", key: "fake-openai"}});
   assert.deepEqual(JSON.parse(openCode.options.env.OPENCODE_PERMISSION), {"*": "deny"});
@@ -311,6 +314,7 @@ test("OpenCode CLI e Antigravity CLI usam sessões isoladas e parâmetros de esf
   assert.equal(agy.args[agy.args.indexOf("--model") + 1], "gemini-example");
   assert.equal(agy.args[agy.args.indexOf("--effort") + 1], "medium");
   assert.equal(agy.options.env.GEMINI_API_KEY, "fake-agy");
+  assert.doesNotMatch(JSON.stringify(agy.options.env), /fake-saved-gemini/);
   assert.equal(agy.args[agy.args.indexOf("--input-format") + 1], "stream-json");
   assert.match(JSON.parse(agy.options.input).message.content, /previous_checks/);
   assert.equal(agy.args.some(value => value.includes("previous_checks")), false);
@@ -494,4 +498,19 @@ test("Decisor OpenRouter com modelo de decisão e sem chave não chama a API", a
   assert.equal(result.reason, "decider_unavailable");
   assert.ok(result.detail);
   assert.equal(calls.some(call => call.url.endsWith("/decisions") || call.url.endsWith("/chat/completions")), false);
+});
+
+test("Claude Code não recebe chave salva", async t => {
+  const prior = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  t.after(() => { if (prior !== undefined) process.env.ANTHROPIC_API_KEY = prior; });
+  const runs = [];
+  t.mock.method(system, "run", async (program, args, options) => {
+    runs.push({args, options});
+    return {code: 0, diagnostics: "", output: Buffer.from(JSON.stringify({result: JSON.stringify({checks: ["review_lockfiles"]})}))};
+  });
+  const result = await testModel({provider: "claude"}, {anthropic: "fake-saved"});
+  assert.equal(result.status, "connected");
+  assert.equal(runs[0].args.includes("--bare"), false);
+  assert.doesNotMatch(JSON.stringify(runs[0].options.env), /fake-saved/);
 });

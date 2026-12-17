@@ -22,7 +22,7 @@ export interface ModelPlan {agent: Model; reviewer: Model}
 export interface ListedModel {id: string; label: string; efforts?: string[]; decision?: boolean}
 export const apiProviders: readonly Provider[] = ["anthropic", "openai", "gemini", "opencode", "openrouter", "fireworks", "groq", "zenmux"];
 export const modelListings: readonly Provider[] = ["codex", "claude", "opencode-cli", "agy", ...apiProviders];
-type Credentials = Partial<Record<Provider, string>>;
+export type Credentials = Partial<Record<Provider, string>>;
 const checks = {
   review_lockfiles: "Revisar manifestos e lockfiles ausentes ou incompletos.",
   check_runtime_scope: "Confirmar em quais ambientes e componentes os pacotes são usados.",
@@ -35,7 +35,7 @@ const schema = {type: "object", required: ["checks"], additionalProperties: fals
   checks: {type: "array", items: {type: "string", enum: Object.keys(checks)}},
 }};
 const envKeys: Partial<Record<Provider, string>> = {
-  openai: "OPENAI_API_KEY", claude: "ANTHROPIC_API_KEY", opencode: "OPENCODE_API_KEY", agy: "GEMINI_API_KEY", gemini: "GEMINI_API_KEY",
+  openai: "OPENAI_API_KEY", opencode: "OPENCODE_API_KEY", gemini: "GEMINI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY", openrouter: compatProviders.openrouter.env, fireworks: compatProviders.fireworks.env,
   groq: compatProviders.groq.env, zenmux: compatProviders.zenmux.env,
 };
@@ -72,15 +72,10 @@ function credential(provider: Provider, credentials: Credentials) {
     (provider === "gemini" ? process.env.GOOGLE_API_KEY : undefined) : undefined;
 }
 
-export function credentialStatus(credentials: Credentials) {
-  return Object.fromEntries(Object.keys(envKeys).map(key => [key, Boolean(credential(key as Provider, credentials))]));
-}
-
-export function setCredential(credentials: Credentials, provider: Provider, key: unknown) {
-  if (!Object.hasOwn(envKeys, provider) || typeof key !== "string" || key.length > 4096 ||
-      (key && !/^[\x21-\x7e]+$/.test(key))) throw new Error("Credencial inválida.");
-  if (key) credentials[provider] = key;
-  else delete credentials[provider];
+/** Os CLIs nunca recebem chave salva: só a variável de ambiente do processo. */
+function cliKey(provider: Provider) {
+  return provider === "claude" ? process.env.ANTHROPIC_API_KEY || undefined
+    : provider === "agy" ? process.env.GEMINI_API_KEY || undefined : undefined;
 }
 
 function selections(raw: string): Check[] {
@@ -417,7 +412,7 @@ async function geminiModelIds(key: string) {
 
 export async function listModels(provider: Provider, credentials: Credentials = {}, area: "analysis" | "decider" = "analysis") {
   if (!modelListings.includes(provider)) throw new Error("A busca de modelos não está disponível para este provedor.");
-  const key = credential(provider, credentials);
+  const key = provider === "claude" || provider === "agy" ? cliKey(provider) : credential(provider, credentials);
   let models: ListedModel[];
   let source: string;
   if (apiProviders.includes(provider)) {
@@ -500,7 +495,8 @@ async function runAgy(model: Model, prompt: string, cwd: string, timeout: number
   throw new ModelExecutionError("O Antigravity CLI não retornou uma resposta.");
 }
 
-async function runAgent(model: Model, prompt: string, key: string | undefined, responseSchema: object) {
+async function runAgent(model: Model, prompt: string, responseSchema: object) {
+  const key = cliKey(model.provider);
   const cwd = await mkdtemp(join(tmpdir(), "deptriagem-model-"));
   try {
     const timeout = (model.seconds ?? (model.effort ? 120 : 90)) * 1000;
@@ -561,7 +557,7 @@ async function modelResponse(model: Model, system: string, user: string, credent
     seconds: model.seconds ?? fallback?.seconds, serverThinking: model.effort === "server"},
   {type: "json_schema", json_schema: {name, strict: true, schema: responseSchema}});
   if (["claude", "codex", "opencode-cli", "agy"].includes(model.provider)) {
-    return runAgent(model, system + "\n" + user, key, responseSchema);
+    return runAgent(model, system + "\n" + user, responseSchema);
   }
   if (!key || !id) throw new Error("Modelo ou credencial ausente.");
   if (model.provider === "anthropic") return anthropicChat(key, {id, effort: model.effort}, system, user, seconds);
@@ -605,8 +601,7 @@ function modelError(model: Model, error: unknown) {
 
 export async function testModel(model: Model, credentials: Credentials = {}, fallback?: Model) {
   if (model.provider === "off") return {status: "disabled"};
-  if (Object.hasOwn(envKeys, model.provider) &&
-      !["claude", "agy"].includes(model.provider) && !credential(model.provider, credentials)) {
+  if (Object.hasOwn(envKeys, model.provider) && !credential(model.provider, credentials)) {
     return {status: "missing_credential"};
   }
   if ((apiProviders.includes(model.provider) || model.provider === "opencode-cli") && !model.model) return {status: "missing_model"};

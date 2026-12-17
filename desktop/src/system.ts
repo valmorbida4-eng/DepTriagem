@@ -20,11 +20,11 @@ export async function json<T>(path: string): Promise<T> {
   return JSON.parse((await readFile(path, "utf8")).replace(/^\uFEFF/, "")) as T;
 }
 
-export async function atomicJson(path: string, value: unknown) {
+export async function atomicJson(path: string, value: unknown, mode?: number) {
   await mkdir(dirname(path), {recursive: true});
   const staging = join(dirname(path), ".deptriagem-" + randomUUID());
   try {
-    const file = await open(staging, "wx");
+    const file = await open(staging, "wx", mode);
     try { await file.writeFile(JSON.stringify(value, null, 2) + "\n"); }
     finally { await file.close(); }
     await rename(staging, path);
