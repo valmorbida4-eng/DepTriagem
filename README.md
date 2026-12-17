@@ -112,7 +112,9 @@ janela e funcionam offline. Em **Configurações → Preferências**, use
   no PATH. Atalhos `.cmd` e `.ps1` não são executados.
 - **Buscar modelos** aparece junto ao campo de ID nas configurações.
   A busca usa o catálogo das CLIs de Codex, OpenCode, Claude Code
-  e Antigravity. Com uma chave configurada para Claude ou Antigravity, o
+  e Antigravity, e também o catálogo de cada API, com a chave salva ou a
+  variável de ambiente correspondente. No Decisor com OpenRouter, a lista inclui
+  os modelos de decisão, marcados com "· decisão". Com uma chave configurada para Claude ou Antigravity, o
   DepTriagem consulta a API correspondente. Ao escolher um modelo, o DepTriagem
   preenche o ID e aplica os níveis de esforço informados pelo catálogo.
 - **Configurações → Atualizações:** confira as releases, leia as notas
@@ -190,8 +192,8 @@ Para um modelo local no Decisor, selecione **Modelo local via API de chat** e
 informe a porta e o ID oferecidos pelo servidor de chat. Se o Kev estiver
 disponível exclusivamente por SystemOne, selecione **Servidor SystemOne local**.
 Na CLI, use `--decider opencode --allow-external` para um provedor integrado
-do OpenCode CLI, e `--decider opencode-zen` para a API do OpenCode Zen.
-Para o modelo de decisão do OpenRouter, use `--decider openrouter --decider-model ID`
+do OpenCode CLI, e `--decider opencode-zen --allow-external` para a API do OpenCode Zen.
+Para o modelo de decisão do OpenRouter, use `--decider openrouter --decider-model ID --allow-external`
 com a chave em `OPENROUTER_API_KEY`.
 
 ```powershell
