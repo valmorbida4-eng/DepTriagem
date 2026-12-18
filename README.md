@@ -8,7 +8,7 @@ TypeScript puro. O pacote não declara dependências npm de produção.
 
 | Sistema | Pacote | Arquitetura |
 | --- | --- | --- |
-| Windows | `DepTriagem-Setup-0.13.3-win-x64.exe` | x64 |
+| Windows | `DepTriagem-Setup-0.14.0-win-x64.exe` | x64 |
 | Linux | AppImage, DEB ou RPM | x64 e ARM64 |
 | macOS | DMG | Intel e Apple Silicon |
 
@@ -83,9 +83,25 @@ janela e funcionam offline. Em **Configurações → Preferências**, use
   desative o papel. Para **Decisor**, escolha o Decisor salvo, o do Launcher
   ou **Desativado**. A sugestão de fila aparece no resultado e no JSON.
   Autorize o envio do resumo para usar modelos externos.
-- **Configurações → Modelos de IA:** escolha modelo e esforço, cadastre chaves
-  de sessão, teste com dados fictícios e salve Agente, Revisor e Decisor.
+- **Configurações → Modelos de IA:** escolha modelo e esforço, cadastre as chaves
+  das APIs, teste com dados fictícios e salve Agente, Revisor e Decisor.
   A configuração do Decisor serve à análise e à triagem.
+  Cada função escolhe a origem em três grupos: **Local** (Llama Desktop Launcher,
+  e no Decisor também o Servidor SystemOne local e o Modelo local via API de chat),
+  **CLI** (Codex, Claude Code, OpenCode e Antigravity) e **API** (Anthropic,
+  OpenAI, Gemini, OpenCode Zen, OpenRouter, Fireworks, Groq e ZenMux).
+  Somente os provedores de API mostram o campo **Chave da API**, com **Salvar**
+  e **Remover**. Os CLIs não têm campo de chave: usam o login ou a chave já
+  configurados no próprio CLI.
+  O Agente e o Revisor compartilham a chave de cada provedor de API. O Decisor
+  tem chaves próprias, separadas das de análise, para permitir contas diferentes.
+  As chaves salvas ficam criptografadas pela proteção do sistema operacional
+  (DPAPI no Windows), em `api-keys.json` na pasta de dados, e a tela nunca mostra
+  a chave de volta, só o estado: **Chave salva**, **Chave desta sessão**,
+  **Chave da variável de ambiente** ou **Sem chave**. Sem chave salva, o
+  DepTriagem usa a variável de ambiente correspondente.
+  No modo servidor web (`serve`), que não tem cofre, **Salvar** guarda a chave só
+  na memória do processo, até reiniciar o servidor, e a tela mostra **Chave desta sessão**. Nesse modo, **Remover** também apaga a chave salva pelo aplicativo desktop no mesmo computador.
 - **Executáveis dos CLIs:** em **Configurações → Modelos de IA**, informe o caminho
   absoluto de Claude Code, Codex, OpenCode e Antigravity (agy) quando o programa
   não estiver no PATH, e use **Salvar caminhos** para conferir o resultado. A
@@ -96,7 +112,9 @@ janela e funcionam offline. Em **Configurações → Preferências**, use
   no PATH. Atalhos `.cmd` e `.ps1` não são executados.
 - **Buscar modelos** aparece junto ao campo de ID nas configurações.
   A busca usa o catálogo das CLIs de Codex, OpenCode, Claude Code
-  e Antigravity. Com uma chave configurada para Claude ou Antigravity, o
+  e Antigravity, e também o catálogo de cada API, com a chave salva ou a
+  variável de ambiente correspondente. No Decisor com OpenRouter, a lista inclui
+  os modelos de decisão, marcados com "· decisão". Com ANTHROPIC_API_KEY ou GEMINI_API_KEY definida no ambiente, o
   DepTriagem consulta a API correspondente. Ao escolher um modelo, o DepTriagem
   preenche o ID e aplica os níveis de esforço informados pelo catálogo.
 - **Configurações → Atualizações:** confira as releases, leia as notas
@@ -108,21 +126,37 @@ CISA KEV ajuda a priorizá-los. Os achados incluem a severidade publicada,
 o CVSS base, as versões corrigidas por aviso e divergências entre os avisos,
 quando essas informações estão disponíveis.
 
-| Provedor | Configuração |
-| --- | --- |
-| Llama Desktop Launcher | Use o chat ativo ou informe a porta e o ID do modelo em cada papel. |
-| ChatGPT / OpenAI API | ID do modelo e chave `OPENAI_API_KEY`. |
-| Codex CLI | Instalação e autenticação próprias do Codex. ID do modelo opcional. |
-| Claude Code CLI | Instalação do CLI e login ativo ou chave `ANTHROPIC_API_KEY`. ID do modelo opcional. |
-| OpenCode CLI | CLI 1.x ou 2.x e ID no formato `provedor/modelo`. A sessão isolada usa as conexões por chave da CLI: na 1.x, as do `auth.json`; na 2.x, as do `opencode auth export`, com servidor privado (`--standalone`) e o esforço como variante do modelo. |
-| Antigravity CLI (`agy`) | Executável `agy` no `PATH` e login ativo ou chave `GEMINI_API_KEY`. ID do modelo opcional. |
-| OpenCode Zen | ID compatível com Chat Completions e chave `OPENCODE_API_KEY`. |
-| Gemini API | ID do modelo e chave `GEMINI_API_KEY`, com `GOOGLE_API_KEY` como alternativa. |
+| Grupo | Provedor | Configuração |
+| --- | --- | --- |
+| Local | Llama Desktop Launcher | Use o chat ativo ou informe a porta e o ID do modelo em cada papel. Sem chave. |
+| Local (Decisor) | Servidor SystemOne local, Modelo local via API de chat | Porta e ID oferecidos pelo servidor local. Sem chave. |
+| CLI | Codex CLI | Instalação e autenticação próprias do Codex. ID do modelo opcional. Sem campo de chave. |
+| CLI | Claude Code CLI | Instalação do CLI e login ativo. Com `ANTHROPIC_API_KEY` no ambiente, o CLI usa `--bare`. ID do modelo opcional. Sem campo de chave. |
+| CLI | OpenCode CLI | CLI 1.x ou 2.x e ID no formato `provedor/modelo`. A sessão isolada usa as conexões por chave da CLI: na 1.x, as do `auth.json`; na 2.x, as do `opencode auth export`, com servidor privado (`--standalone`) e o esforço como variante do modelo. Sem campo de chave. |
+| CLI | Antigravity CLI (`agy`) | Executável `agy` no `PATH` e login ativo ou `GEMINI_API_KEY` no ambiente. ID do modelo opcional. Sem campo de chave. |
+| API | Anthropic API | ID do modelo e chave `ANTHROPIC_API_KEY`. |
+| API | ChatGPT / OpenAI API | ID do modelo e chave `OPENAI_API_KEY`. |
+| API | Gemini API | ID do modelo e chave `GEMINI_API_KEY`, com `GOOGLE_API_KEY` como alternativa. |
+| API | OpenCode Zen API | ID compatível com Chat Completions e chave `OPENCODE_API_KEY`. |
+| API | OpenRouter API | ID do modelo e chave `OPENROUTER_API_KEY`. |
+| API | Fireworks API | ID do modelo e chave `FIREWORKS_API_KEY`. |
+| API | Groq API | ID do modelo e chave `GROQ_API_KEY`. |
+| API | ZenMux API | ID do modelo e chave `ZENMUX_API_KEY`. |
 
-Na interface, use **Usar chave** para cadastrar uma chave até fechar o
-DepTriagem. Também é possível definir as variáveis acima no ambiente antes
-de abrir o aplicativo. Os serviços externos recebem apenas o resumo
-autorizado, sem arquivos ou dados identificáveis de dependências.
+Nas APIs, use **Salvar** no campo **Chave da API** para guardar a chave de
+forma protegida, ou **Remover** para apagá-la. Também é possível definir as
+variáveis acima no ambiente antes de abrir o aplicativo. Os serviços externos
+recebem apenas o resumo autorizado, sem arquivos ou dados identificáveis de
+dependências.
+
+### Decisor com OpenRouter e modelos de decisão
+
+No Decisor com OpenRouter, **Buscar modelos** lista também os modelos de
+decisão, marcados com "· decisão", como `typesafe/jev-1.14`. Eles são chamados
+pela Decisions API do OpenRouter. Se o modelo recusar a consulta ou a chamada
+falhar, o relato vai para **Revisão humana**; o DepTriagem não usa o chat como
+alternativa. Para usar a conta do OpenRouter só no Decisor, cadastre a chave
+na área do Decisor, separada da área de análise.
 
 O esforço disponível depende do provedor e do modelo. Use **Padrão** para
 seguir a configuração do provedor. No OpenCode CLI, o esforço seleciona uma
@@ -144,17 +178,23 @@ Para a escolha de modelos na CLI, use `--agent`, `--agent-model`,
 Use `opencode-cli` para o OpenCode CLI e `agy` para o Antigravity CLI.
 Consulte os IDs com `models list --agent PROVEDOR`. Para consultar os
 catálogos por API em vez da CLI do Claude ou do Antigravity, forneça a
-chave correspondente pelo ambiente.
+chave correspondente pelo ambiente. A linha de comando nunca guarda chaves:
+ela lê apenas as variáveis de ambiente (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+`GEMINI_API_KEY` ou `GOOGLE_API_KEY`, `OPENCODE_API_KEY`, `OPENROUTER_API_KEY`,
+`FIREWORKS_API_KEY`, `GROQ_API_KEY` e `ZENMUX_API_KEY`). Os provedores de API
+aceitos por `--agent`, `--reviewer` e `--decider` estão na ajuda (`--help`).
 
 Para triagem sem o Launcher, use `triage RELATO.txt --decider systemone --decider-port 8090`
 ou `triage RELATO.txt --decider chat --decider-port 8080 --decider-model ID`.
 Para incluir a sugestão do Decisor na análise de dependências, passe
 `--decider` e as opções correspondentes a `analyze`.
-Para usar o OpenCode com modelo local, selecione **OpenCode CLI · servidor
-local** no Decisor e informe a porta e o ID oferecidos pelo servidor de chat.
-Se o Kev estiver disponível exclusivamente por SystemOne, selecione **Servidor
-SystemOne local**. Na CLI, use `--decider opencode-local` para o modo local ou
-`--decider opencode --allow-external` para um provedor integrado.
+Para um modelo local no Decisor, selecione **Modelo local via API de chat** e
+informe a porta e o ID oferecidos pelo servidor de chat. Se o Kev estiver
+disponível exclusivamente por SystemOne, selecione **Servidor SystemOne local**.
+Na CLI, use `--decider opencode --allow-external` para um provedor integrado
+do OpenCode CLI, e `--decider opencode-zen --allow-external` para a API do OpenCode Zen.
+Para o modelo de decisão do OpenRouter, use `--decider openrouter --decider-model ID --allow-external`
+com a chave em `OPENROUTER_API_KEY`.
 
 ```powershell
 $DepTriagemCli = "$env:LOCALAPPDATA\Programs\DepTriagem\resources\deptriagem.cmd"

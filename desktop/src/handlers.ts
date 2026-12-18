@@ -5,8 +5,9 @@ import {isAbsolute, join} from "node:path";
 import {account, analyze, readRelato, repositories, review, type AnalyzeInput} from "./projects";
 import {catalogStatus, installScanner, scanner, syncCatalogs} from "./catalogs";
 import {control, deciderConfig, health, localModels, reviewerChat, roles, watchLauncher, type Role, type Chat} from "./launcher";
-import {credentialStatus, decideAnalysis, deciderProvider, listModels, modelConfig, modelEfforts, modelListings, modelPlan, setCredential, testModel, triageWithModel, type Provider} from "./models";
+import {apiProviders, decideAnalysis, deciderProvider, listModels, modelConfig, modelEfforts, modelListings, modelPlan, testModel, triageWithModel, type Provider} from "./models";
 import {atomicJson, cliTools, dataDir, json, message, port, run, saveSettings, settings, toolProgram, version, type Settings} from "./system";
+import {keyArea, keyStore} from "./key-store";
 import {monitorStatus, runMonitor, saveMonitor} from "./monitor";
 import type {MonitorRun} from "./monitor-types";
 import {mcpConfig, mcpConnection, mcpTarget, testMcp} from "./mcp";
@@ -109,6 +110,7 @@ export function mcpDestination(host: string, workspace?: string) {
 }
 
 export const launcherTokenFile = join(dataDir, "launcher-token.json");
+export const apiKeysFile = join(dataDir, "api-keys.json");
 
 export async function diagnosticsText() {
   const [status, scannerInfo] = await Promise.all([
@@ -156,7 +158,7 @@ export async function acquireMonitorLock() {
 
 /** Handlers comuns ao Electron e ao servidor web; cada anfitrião acrescenta os seus. */
 export function sharedHandlers(host: Host) {
-  const credentials: Partial<Record<Provider, string>> = {};
+  const keys = keyStore(apiKeysFile, host.secrets);
   const tokenProtectionAvailable = () => host.secrets?.available() ?? false;
   async function launcherToken(value: unknown, requestedPort?: number) {
     const explicit = optional(value);
@@ -180,7 +182,7 @@ export function sharedHandlers(host: Host) {
   }
   return {
     "app:state": async () => ({version, settings: await settings(), dark: host.dark(), mode: host.mode,
-      packaged: host.packaged, platform: process.platform, modelEfforts, modelListings}),
+      packaged: host.packaged, platform: process.platform, modelEfforts, modelListings, apiProviders}),
     "diagnostics:copy": () => diagnosticsText(),
     "app:settings": async (value: Input) => {
       const patch: Settings = {};
@@ -224,22 +226,25 @@ export function sharedHandlers(host: Host) {
       try { return {tool, ...await toolProgram(tool)}; }
       catch (error) { return {tool, error: message(error)}; }
     })),
-    "model:credentials": () => credentialStatus(credentials),
-    "model:list": (value: Input) => listModels(string(value.provider) as Provider, {...credentials}),
+    "model:credentials": async (value: Input) => keys.status(keyArea(value.area)),
+    "model:list": async (value: Input) => listModels(string(value.provider) as Provider, await keys.keys("analysis")),
     "launcher:reviewer-models": async (value: Input) => ({
       source: "Servidor do Revisor local",
       models: (await localModels(port(value.port, 8081))).map(id => ({id, label: id})),
     }),
-    "model:credential": (value: Input) => {
-      setCredential(credentials, string(value.provider) as Provider, value.key);
-      return credentialStatus(credentials);
+    "model:credential": async (value: Input) => {
+      const area = keyArea(value.area);
+      const provider = string(value.provider) as Provider;
+      if (value.key === "") await keys.remove(area, provider);
+      else await keys.save(area, provider, value.key as string);
+      return keys.status(area);
     },
     "model:test": async (value: Input) => {
       const local = chatInput(value.local);
       const selected = modelConfig(value.model);
       const auto = value.automaticReviewer === true ? await automaticReviewer(local, value.launcherControl, selected.effort) : undefined;
       const model = auto?.model ?? selected;
-      const result = await testModel(model, {...credentials}, {provider: "launcher", ...local});
+      const result = await testModel(model, await keys.keys("analysis"), {provider: "launcher", ...local});
       return auto && result.status === "connected"
         ? {...result, detail: `Conectado · ${auto.source === "dedicated" ? "Revisor dedicado" : "Modelo principal"} · ${model.model || "modelo-local"} · porta ${model.port ?? 8080}`} : result;
     },
@@ -268,7 +273,8 @@ export function sharedHandlers(host: Host) {
         commit: optional(value.commit), catalog_dir: optional(value.catalog_dir), scanner: optional(value.scanner),
         models, reviewerLauncher: auto && {source: auto.source, model: auto.model.model ?? "modelo-local", port: auto.model.port ?? 8080},
         decider: value.decider ? deciderConfig(value.decider) : undefined, guidance,
-        allowExternal: value.allowExternal === true, credentials: {...credentials},
+        allowExternal: value.allowExternal === true,
+        credentials: await keys.keys("analysis"), deciderCredentials: await keys.keys("decider"),
       }, progress);
     },
     "monitor:status": () => monitorStatus(),
@@ -313,28 +319,28 @@ export function sharedHandlers(host: Host) {
     "launcher:health": (value: Input) => Promise.all([
       health("chat", number(value.chat)), health("decider", number(value.decider)),
     ]),
-    "triage:run": (value: Input) => {
+    "triage:run": async (value: Input) => {
       const decider = deciderConfig(value.decider);
-      const note = value.note === true ? decider.mode === "chat" || decider.mode === "opencode-local" ?
+      const note = value.note === true ? decider.mode === "chat" ?
         {port: decider.port, model: decider.model} : chatInput(value.launcherChat) : undefined;
-      return triageWithModel(string(value.report), decider, undefined, note, value.allowExternal === true, {...credentials});
+      return triageWithModel(string(value.report), decider, undefined, note, value.allowExternal === true, await keys.keys("decider"));
     },
     "triage:test": async (value: Input) => {
       const decider = deciderConfig(value.decider);
-      const keys = {...credentials};
+      const deciderKeys = await keys.keys("decider");
       const result = value.analysis === true ? await decideAnalysis({
         packages_reported: 3, findings_count: 1, maximum_priority_count: 1,
         coverage: "inventory_scanned", coverage_issues: [],
-      }, decider, true, keys) : await triageWithModel("Relato fictício: o botão Voltar voltou para a página inicial.", decider,
-        undefined, undefined, true, keys);
+      }, decider, true, deciderKeys) : await triageWithModel("Relato fictício: o botão Voltar voltou para a página inicial.", decider,
+        undefined, undefined, true, deciderKeys);
       return {ok: result.reason !== "decider_unavailable", detail: result.detail};
     },
     "triage:models": async (value: Input) => {
       const decider = deciderConfig(value.decider);
-      if (decider.mode === "opencode-local" || decider.mode === "chat") {
+      if (decider.mode === "chat") {
         return {source: "Servidor local em 127.0.0.1", models: (await localModels(decider.port)).map(id => ({id, label: id}))};
       }
-      return listModels(deciderProvider(decider.mode), {...credentials});
+      return listModels(deciderProvider(decider.mode), await keys.keys("decider"), "decider");
     },
   } satisfies Partial<Record<Channel, Handler>>;
 }

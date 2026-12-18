@@ -95,6 +95,9 @@ test("classifica por SystemOne ou chat local sem consultar o controle do Launche
   assert.deepEqual(await launcher.triage("Relato fictício", {mode: "chat", model: "resposta-invalida"}),
     {queue: "needs_review", reason: "decider_unavailable"});
   assert.throws(() => launcher.deciderConfig({mode: "outra-api"}));
+  // Configuração salva antes da 0.13.4 com "OpenCode CLI · servidor local" vira a API de chat equivalente.
+  assert.deepEqual(launcher.deciderConfig({mode: "opencode-local", port: 8077, model: "kev-fixture"}),
+    {mode: "chat", port: 8077, model: "kev-fixture", effort: undefined});
 });
 
 test("o Decisor da análise recebe apenas o resumo agregado e preserva o relatório do scanner", async t => {
@@ -120,7 +123,7 @@ test("o Decisor da análise recebe apenas o resumo agregado e preserva o relató
   assert.equal(denied.model_decision.reason, "external_not_authorized");
   assert.equal(requests.length, 0);
   const steps = [];
-  const result = await projects.analyze({...config, allowExternal: true, credentials: {openai: "fake-key"}}, step => steps.push(step));
+  const result = await projects.analyze({...config, allowExternal: true, deciderCredentials: {openai: "fake-key"}}, step => steps.push(step));
   assert.equal(result.model_decision.queue, "needs_review");
   assert.equal(result.coverage, "partial");
   assert.deepEqual(result.findings, denied.findings);
@@ -254,4 +257,136 @@ test("o controle e a seleção automática usam o Revisor dedicado e voltam ao p
   assert.deepEqual(await launcher.reviewerChat(primary, connection), {port: 8081, model: "modelo-revisor", source: "dedicated"});
   models = [{id: "outro-servico"}];
   assert.deepEqual(await launcher.reviewerChat(primary), {...primary, source: "primary"});
+});
+
+test("cofre guarda chaves criptografadas por área", async t => {
+  const fs = require("node:fs/promises");
+  const {join} = require("node:path");
+  const {tmpdir} = require("node:os");
+  const {keyStore} = require("../../build/electron/key-store");
+  const folder = await fs.mkdtemp(join(tmpdir(), "deptriagem-keys-"));
+  t.after(() => fs.rm(folder, {recursive: true, force: true}));
+  const file = join(folder, "api-keys.json");
+  const secrets = {available: () => true, encrypt: text => "enc:" + Buffer.from(text).toString("base64"),
+    decrypt: text => Buffer.from(text.slice(4), "base64").toString()};
+  const store = keyStore(file, secrets);
+  await Promise.all([store.save("decider", "openrouter", "fake-k1"), store.save("analysis", "groq", "fake-k2")]);
+  assert.doesNotMatch(await fs.readFile(file, "utf8"), /fake-k1|fake-k2/);
+  assert.equal((await store.keys("decider")).openrouter, "fake-k1");
+  assert.equal((await store.keys("analysis")).openrouter, undefined);
+  assert.equal((await store.keys("analysis")).groq, "fake-k2");
+  assert.equal((await store.status("decider")).openrouter, "saved");
+  await assert.rejects(store.save("decider", "openrouter", ""), /Credencial inválida\./);
+  await assert.rejects(store.save("decider", "claude", "fake-k1"), /Credencial inválida\./);
+  await assert.rejects(store.save("decider", "groq", "com espaço"), /Credencial inválida\./);
+  await store.remove("decider", "openrouter");
+  assert.equal((await store.keys("decider")).openrouter, undefined);
+  assert.equal((await store.status("analysis")).groq, "saved");
+});
+
+test("cofre sem proteção fica só na memória", async t => {
+  const fs = require("node:fs/promises");
+  const {join} = require("node:path");
+  const {tmpdir} = require("node:os");
+  const {keyStore} = require("../../build/electron/key-store");
+  const folder = await fs.mkdtemp(join(tmpdir(), "deptriagem-keys-"));
+  t.after(() => fs.rm(folder, {recursive: true, force: true}));
+  const file = join(folder, "api-keys.json");
+  for (const secrets of [undefined, {available: () => false, encrypt: () => { throw new Error("x"); }, decrypt: () => { throw new Error("x"); }}]) {
+    const store = keyStore(file, secrets);
+    await store.save("analysis", "openai", "fake-mem");
+    await assert.rejects(fs.stat(file), {code: "ENOENT"});
+    assert.equal((await store.status("analysis")).openai, "session");
+    assert.equal((await store.keys("analysis")).openai, "fake-mem");
+    assert.equal((await store.keys("decider")).openai, undefined);
+  }
+});
+
+test("cofre ignora entrada que não descriptografa", async t => {
+  const fs = require("node:fs/promises");
+  const {join} = require("node:path");
+  const {tmpdir} = require("node:os");
+  const {keyStore} = require("../../build/electron/key-store");
+  const folder = await fs.mkdtemp(join(tmpdir(), "deptriagem-keys-"));
+  t.after(() => fs.rm(folder, {recursive: true, force: true}));
+  const file = join(folder, "api-keys.json");
+  const good = {available: () => true, encrypt: text => "enc:" + text, decrypt: text => text.slice(4)};
+  await keyStore(file, good).save("analysis", "fireworks", "fake-k3");
+  const broken = keyStore(file, {...good, decrypt: () => { throw new Error("outro usuário"); }});
+  assert.equal((await broken.keys("analysis")).fireworks, undefined);
+  const prior = process.env.FIREWORKS_API_KEY;
+  delete process.env.FIREWORKS_API_KEY;
+  t.after(() => { if (prior !== undefined) process.env.FIREWORKS_API_KEY = prior; });
+  assert.equal((await broken.status("analysis")).fireworks, "missing");
+  process.env.FIREWORKS_API_KEY = "fake-env";
+  assert.equal((await broken.status("analysis")).fireworks, "env");
+  assert.equal((await keyStore(file, good).status("analysis")).fireworks, "saved");
+  await fs.writeFile(file, "{corrompido");
+  assert.equal((await keyStore(file, good).status("analysis")).fireworks, "env");
+});
+
+test("análise separa chave dos modelos e do Decisor", async t => {
+  const fs = require("node:fs/promises");
+  const {join} = require("node:path");
+  const {tmpdir} = require("node:os");
+  const catalogs = require("../../build/electron/catalogs");
+  const fixture = await fs.mkdtemp(join(tmpdir(), "deptriagem-analysis-keys-"));
+  t.after(() => fs.rm(fixture, {recursive: true, force: true}));
+  await fs.writeFile(join(fixture, "package.json"), JSON.stringify({name: "fixture-package"}));
+  t.mock.method(catalogs, "scanner", async () => ({version: "2.0.0", executable: "fixture"}));
+  t.mock.method(catalogs, "snapshot", async () => null);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).includes("output_modalities=decisions")) return Response.json({data: []});
+    const routing = /deptriagem_routing/.test(options.body);
+    calls.push({auth: options.headers.Authorization ?? options.headers.authorization, routing});
+    const content = routing ? JSON.stringify({choice: "needs_review", probabilities: {needs_review: 1, priority_review: 0, routine_review: 0}})
+      : JSON.stringify({checks: ["review_lockfiles"]});
+    return Response.json({choices: [{message: {content}}]});
+  });
+  await projects.analyze({kind: "local", target: fixture, catalog_dir: fixture, allowExternal: true,
+    models: {agent: {provider: "openrouter", model: "vendor/model"}, reviewer: {provider: "off"}},
+    decider: {mode: "openrouter", model: "vendor/model"},
+    credentials: {openrouter: "fake-analysis"}, deciderCredentials: {openrouter: "fake-decider"}});
+  assert.deepEqual(calls.filter(call => !call.routing).map(call => call.auth), ["Bearer fake-analysis"]);
+  assert.ok(calls.some(call => call.routing));
+  assert.deepEqual(calls.filter(call => call.routing).map(call => call.auth), calls.filter(call => call.routing).map(() => "Bearer fake-decider"));
+});
+
+test("cofre não regrava por cima quando a leitura falha, e remove sem proteção", async t => {
+  const fs = require("node:fs/promises");
+  const {join} = require("node:path");
+  const {tmpdir} = require("node:os");
+  const system = require("../../build/electron/system");
+  const {keyStore} = require("../../build/electron/key-store");
+  const folder = await fs.mkdtemp(join(tmpdir(), "deptriagem-keys-"));
+  t.after(() => fs.rm(folder, {recursive: true, force: true}));
+  const file = join(folder, "api-keys.json");
+  const on = {available: () => true, encrypt: text => "enc:" + text, decrypt: text => text.slice(4)};
+  await keyStore(file, on).save("analysis", "groq", "fake-k1");
+  const before = await fs.readFile(file, "utf8");
+  const original = system.json;
+  const mocked = t.mock.method(system, "json", async () => { throw Object.assign(new Error("busy"), {code: "EBUSY"}); });
+  await assert.rejects(keyStore(file, on).save("decider", "openai", "fake-k2"), /busy/);
+  await assert.rejects(keyStore(file, on).remove("analysis", "groq"), /busy/);
+  mocked.mock.restore();
+  assert.equal(await fs.readFile(file, "utf8"), before);
+  const off = keyStore(file, {...on, available: () => false});
+  await off.remove("analysis", "groq");
+  assert.doesNotMatch(await fs.readFile(file, "utf8"), /groq/);
+  assert.equal(typeof original, "function");
+});
+
+test("handlers separam as áreas de chave e rejeitam área desconhecida", async () => {
+  const handlers = require("../../build/electron/handlers");
+  const h = handlers.sharedHandlers({mode: "web", packaged: false, dark: () => false});
+  for (const name of ["OPENROUTER_API_KEY", "GROQ_API_KEY"]) delete process.env[name];
+  assert.equal((await h["model:credential"]({area: "decider", provider: "openrouter", key: "fake-k1"})).openrouter, "session");
+  assert.equal((await h["model:credentials"]({area: "analysis"})).openrouter, "missing");
+  assert.equal((await h["model:credentials"]({area: "decider"})).openrouter, "session");
+  assert.equal((await h["model:credential"]({area: "analysis", provider: "groq", key: "fake-k2"})).groq, "session");
+  assert.equal((await h["model:credentials"]({area: "decider"})).groq, "missing");
+  assert.doesNotMatch(JSON.stringify(await h["model:credentials"]({area: "decider"})), /fake-k/);
+  await assert.rejects(h["model:credentials"]({area: "outra"}), /Área de chave inválida/);
+  await assert.rejects(h["model:credential"]({area: "outra", provider: "groq", key: "fake-k3"}), /Área de chave inválida/);
 });

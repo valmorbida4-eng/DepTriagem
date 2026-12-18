@@ -12,7 +12,7 @@ for (const tool of ["claude", "codex", "opencode", "agy"]) {
 }
 process.on("exit", () => require("node:fs").rmSync(fakeTools, {recursive: true, force: true}));
 const system = require("../../build/electron/system");
-const {modelGuidance, modelPlan, setCredential, credentialStatus, testModel, listModels, triageWithModel} = require("../../build/electron/models");
+const {modelGuidance, modelPlan, modelConfig, testModel, listModels, triageWithModel} = require("../../build/electron/models");
 
 test("pares de provedores independentes, consentimento e inventário local", async t => {
   const calls = [];
@@ -52,16 +52,10 @@ test("pares de provedores independentes, consentimento e inventário local", asy
   assert.deepEqual(denied.roles.map(item => item.status), ["external_not_authorized", "suggestions"]);
 });
 
-test("valida escolhas e mantém chaves de sessão fora do status", () => {
-  const credentials = {};
+test("valida escolhas de modelo e esforço", () => {
   assert.throws(() => modelPlan({reviewer: {provider: "other"}}));
   assert.throws(() => modelPlan({reviewer: {provider: "codex", model: "--bad"}}));
-  assert.throws(() => modelPlan({agent: {provider: "opencode", effort: "high"}}));
-  setCredential(credentials, "gemini", "fake-test-key");
-  assert.equal(credentialStatus(credentials).gemini, true);
-  assert.doesNotMatch(JSON.stringify(credentialStatus(credentials)), /fake-test-key/);
-  setCredential(credentials, "gemini", "");
-  assert.equal(credentials.gemini, undefined);
+  assert.throws(() => modelPlan({agent: {provider: "claude", effort: "invalido"}}));
 });
 
 test("envia o esforço no formato de cada API", async t => {
@@ -93,7 +87,10 @@ test("a busca normaliza IDs e usa a capacidade informada no catálogo da Anthrop
       capabilities: {effort: {low: {supported: true}, medium: {supported: false}, high: {supported: true}}}}],
       has_more: true, last_id: "claude-example"});
   });
-  assert.deepEqual(await listModels("claude", {claude: "fake-claude"}), {source: "Catálogo da API Anthropic",
+  const prior = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "fake-claude";
+  t.after(() => { if (prior === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prior; });
+  assert.deepEqual(await listModels("claude"), {source: "Catálogo da API Anthropic",
     models: [{id: "claude-example", label: "Claude Example", efforts: ["low", "high"]}]});
   assert.equal(calls.length, 2);
   assert.equal(calls[0].options.headers["x-api-key"], "fake-claude");
@@ -101,7 +98,7 @@ test("a busca normaliza IDs e usa a capacidade informada no catálogo da Anthrop
   assert.ok(calls.every(item => item.options.body === undefined));
 });
 
-test("a busca do agy usa a chave da sessão e filtra modelos Gemini de geração", async t => {
+test("a busca do agy usa GEMINI_API_KEY do ambiente e filtra modelos Gemini de geração", async t => {
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.match(url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\?/);
     assert.equal(options.headers["x-goog-api-key"], "fake-agy");
@@ -111,7 +108,10 @@ test("a busca do agy usa a chave da sessão e filtra modelos Gemini de geração
       {name: "models/other", supportedGenerationMethods: ["generateContent"]},
     ]});
   });
-  const result = await listModels("agy", {agy: "fake-agy"});
+  const prior = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "fake-agy";
+  t.after(() => { if (prior === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prior; });
+  const result = await listModels("agy");
   assert.deepEqual(result.models.map(model => model.id), ["gemini-example"]);
 });
 
@@ -164,24 +164,6 @@ test("usa a configuração de modelo no Decisor e exige autorização para o rel
   assert.deepEqual(calls[0].payload.reasoning, {effort: "low"});
   assert.equal(calls[0].payload.text.format.name, "deptriagem_routing");
   assert.match(calls[0].payload.input, /Relato fictício/);
-});
-
-test("o Decisor OpenCode local registra somente o servidor loopback escolhido", async t => {
-  const runs = [];
-  t.mock.method(system, "run", async (_program, args, options) => {
-    runs.push({args, options});
-    const text = JSON.stringify({choice: "functional_bug", probabilities: {functional_bug: .91, security: .04, needs_review: .05}});
-    return {code: 0, diagnostics: "", output: Buffer.from(args[0] === "--version" ? "1.19.5"
-      : JSON.stringify({type: "text", part: {text}}))};
-  });
-  const result = await triageWithModel("Relato fictício", {mode: "opencode-local", port: 8077, model: "kev-fixture"});
-  assert.equal(result.queue, "functional_bug");
-  const {args, options} = runs[1];
-  assert.equal(args[args.indexOf("--model") + 1], "deptriagem-local/kev-fixture");
-  const config = JSON.parse(options.env.OPENCODE_CONFIG_CONTENT);
-  assert.equal(config.provider["deptriagem-local"].options.baseURL, "http://127.0.0.1:8077/v1");
-  assert.deepEqual(config.enabled_providers, ["deptriagem-local"]);
-  assert.deepEqual(config.permission, {"*": "deny"});
 });
 
 test("o catálogo OpenCode inclui conexões por chave e mantém provedores após os primeiros 500 modelos", async t => {
@@ -315,7 +297,10 @@ test("OpenCode CLI e Antigravity CLI usam sessões isoladas e parâmetros de esf
     return {code: 0, output: Buffer.from(output), diagnostics: ""};
   });
   assert.equal((await testModel({provider: "opencode-cli", model: "openai/example", effort: "high"})).status, "connected");
-  assert.equal((await testModel({provider: "agy", model: "gemini-example", effort: "medium"}, {agy: "fake-agy"})).status, "connected");
+  const priorGemini = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "fake-agy";
+  t.after(() => { if (priorGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = priorGemini; });
+  assert.equal((await testModel({provider: "agy", model: "gemini-example", effort: "medium"}, {gemini: "fake-saved-gemini", agy: "fake-saved-gemini"})).status, "connected");
   const [, openCode, agy] = runs;
   assert.deepEqual(JSON.parse(openCode.options.env.OPENCODE_AUTH_CONTENT), {openai: {type: "api", key: "fake-openai"}});
   assert.deepEqual(JSON.parse(openCode.options.env.OPENCODE_PERMISSION), {"*": "deny"});
@@ -329,7 +314,289 @@ test("OpenCode CLI e Antigravity CLI usam sessões isoladas e parâmetros de esf
   assert.equal(agy.args[agy.args.indexOf("--model") + 1], "gemini-example");
   assert.equal(agy.args[agy.args.indexOf("--effort") + 1], "medium");
   assert.equal(agy.options.env.GEMINI_API_KEY, "fake-agy");
+  assert.doesNotMatch(JSON.stringify(agy.options.env), /fake-saved-gemini/);
   assert.equal(agy.args[agy.args.indexOf("--input-format") + 1], "stream-json");
   assert.match(JSON.parse(agy.options.input).message.content, /previous_checks/);
   assert.equal(agy.args.some(value => value.includes("previous_checks")), false);
+});
+
+const apiEvidence = {languages: {TypeScript: 5}, coverage_issues: ["no_packages_scanned"], findings_count: 0};
+const apiPlan = provider => modelPlan({agent: {provider, model: "x/y"}, reviewer: {provider: "off"}});
+
+test("API compatível usa a origem e a chave do provedor", async t => {
+  const bases = {openrouter: "https://openrouter.ai/api/v1", fireworks: "https://api.fireworks.ai/inference/v1",
+    groq: "https://api.groq.com/openai/v1", zenmux: "https://zenmux.ai/api/v1"};
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    calls.push({url: String(url), headers: request.headers});
+    return Response.json({choices: [{message: {content: JSON.stringify({checks: ["review_lockfiles"]})}}]});
+  });
+  for (const [provider, base] of Object.entries(bases)) {
+    calls.length = 0;
+    const result = await modelGuidance(apiEvidence, apiPlan(provider), true, {[provider]: "fake-" + provider});
+    assert.equal(result.status, "suggestions");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, base + "/chat/completions");
+    assert.equal(calls[0].headers.Authorization, "Bearer fake-" + provider);
+  }
+});
+
+test("API Anthropic usa Messages", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    calls.push({url: String(url), headers: request.headers, body: JSON.parse(request.body)});
+    return Response.json({content: [{type: "text", text: '{"checks":["review_lockfiles"]}'}]});
+  });
+  const result = await modelGuidance(apiEvidence, apiPlan("anthropic"), true, {anthropic: "fake-anthropic"});
+  assert.equal(result.status, "suggestions");
+  assert.equal(calls[0].url, "https://api.anthropic.com/v1/messages");
+  assert.equal(calls[0].headers["x-api-key"], "fake-anthropic");
+  assert.equal(calls[0].headers["anthropic-version"], "2023-06-01");
+  assert.equal(calls[0].body.max_tokens, 1000);
+});
+
+test("erros de API não revelam a chave", async t => {
+  const keys = {groq: "fake-secret-123"};
+  const answer = (body, status) => t.mock.method(globalThis, "fetch", async () => new Response(body, {status}));
+  answer('{"error":"bad key fake-secret-123"}', 401);
+  const denied = await testModel({provider: "groq", model: "a"}, keys);
+  assert.equal(denied.detail, "A Groq API recusou a chave.");
+  assert.doesNotMatch(JSON.stringify(denied), /fake-secret-123/);
+  globalThis.fetch.mock.restore();
+  answer('{"error":"bad key fake-secret-123"}', 429);
+  assert.equal((await testModel({provider: "groq", model: "a"}, keys)).detail,
+    "A Groq API recusou a consulta por limite de uso ou saldo.");
+  globalThis.fetch.mock.restore();
+  answer('{"error":"insufficient credit fake-secret-123"}', 400);
+  const credit = await testModel({provider: "groq", model: "a"}, keys);
+  assert.equal(credit.detail, "A Groq API recusou a consulta por limite de uso ou saldo.");
+  assert.doesNotMatch(JSON.stringify(credit), /fake-secret-123/);
+  assert.equal((await testModel({provider: "groq"}, keys)).status, "missing_model");
+});
+
+test("lista de modelos das APIs", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    calls.push({url: String(url), headers: request.headers});
+    return Response.json({data: [{id: "acme/model-a"}, {id: "acme/model-b"}]});
+  });
+  const fireworks = await listModels("fireworks", {fireworks: "k"});
+  assert.deepEqual(fireworks.models.map(model => model.id), ["acme/model-a", "acme/model-b"]);
+  assert.equal(calls[0].url, "https://api.fireworks.ai/inference/v1/models");
+  assert.equal(calls[0].headers.Authorization, "Bearer k");
+  await listModels("openai", {openai: "k"});
+  assert.equal(calls[1].url, "https://api.openai.com/v1/models");
+});
+
+test("esforço só onde o provedor aceita", async t => {
+  assert.equal(modelConfig({provider: "groq", model: "a", effort: "max"}).effort, undefined);
+  assert.equal(modelConfig({provider: "groq", model: "a", effort: "high"}).effort, "high");
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({choices: [{message: {content: JSON.stringify({checks: []})}}]});
+  });
+  await testModel({provider: "groq", model: "a", effort: "high"}, {groq: "k"});
+  assert.equal(bodies[0].reasoning_effort, "high");
+  await testModel({provider: "openrouter", model: "a/b", effort: "low"}, {openrouter: "k"});
+  assert.deepEqual(bodies[1].reasoning, {effort: "low"});
+  assert.equal(bodies[1].response_format.type, "json_schema");
+  await testModel({provider: "zenmux", model: "a/b", effort: "medium"}, {zenmux: "k"});
+  assert.equal(bodies[2].reasoning_effort, "medium");
+});
+
+test("Anthropic envia esforço e schema JSON em output_config", async t => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({content: [{type: "text", text: '{"checks":[]}'}]});
+  });
+  await testModel({provider: "anthropic", model: "claude-x", effort: "high"}, {anthropic: "k"});
+  assert.equal(bodies[0].output_config.effort, "high");
+  assert.equal(bodies[0].output_config.format.type, "json_schema");
+  assert.equal(bodies[0].output_config.format.schema.type, "object");
+  assert.equal(bodies[0].max_tokens, 8192);
+  await testModel({provider: "anthropic", model: "claude-x"}, {anthropic: "k"});
+  assert.equal(bodies[1].output_config.effort, undefined);
+  assert.equal(bodies[1].output_config.format.type, "json_schema");
+});
+
+test("Decisor Anthropic pede schema de roteamento e aceita a resposta", async t => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({content: [{type: "text", text: JSON.stringify({choice: "security",
+      probabilities: {security: .95, functional_bug: .03, needs_review: .02}})}]});
+  });
+  const result = await triageWithModel("relato", {mode: "anthropic", model: "claude-x"}, undefined, undefined, true, {anthropic: "k"});
+  assert.equal(result.queue, "security");
+  assert.deepEqual(bodies[0].output_config.format.schema.properties.choice.enum, ["security", "functional_bug", "needs_review"]);
+});
+
+const {resetDecisionModelsCache} = require("../../build/electron/api-providers");
+const jevList = {data: [{id: "typesafe/jev-1.14", name: "Jev"}]};
+const jevAnswer = {answers: {routing: {type: "choice", choice: "security",
+  probabilities: {security: .9, functional_bug: .05, needs_review: .05}}}};
+const decisionFetch = (t, {list = () => Response.json(jevList), decide = () => Response.json(jevAnswer)} = {}) => {
+  resetDecisionModelsCache();
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    const address = String(url);
+    calls.push({url: address, body: request?.body ? JSON.parse(request.body) : undefined, headers: request?.headers});
+    if (address.includes("output_modalities=decisions")) return list();
+    if (address.endsWith("/decisions")) return decide();
+    if (address.endsWith("/models")) return Response.json({data: [{id: "acme/chat-1"}]});
+    return Response.json({choices: [{message: {content: JSON.stringify({choice: "needs_review",
+      probabilities: {security: 0, functional_bug: 0, needs_review: 1}})}}]});
+  });
+  return calls;
+};
+
+test("Decisor OpenRouter usa a Decisions API para modelo de decisão", async t => {
+  const calls = decisionFetch(t);
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(result.queue, "security");
+  const decision = calls.find(call => call.url === "https://openrouter.ai/api/v1/decisions");
+  assert.equal(decision.body.state, "relato");
+  assert.equal(decision.body.questions.routing.type, "choice");
+  assert.equal(decision.headers.Authorization, "Bearer k");
+});
+
+test("recusa do modelo de decisão vai para revisão humana", async t => {
+  const calls = decisionFetch(t, {decide: () => Response.json({answers: {routing: {type: "refusal"}}})});
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(result.queue, "needs_review");
+  assert.equal(result.reason, "decider_unavailable");
+  assert.equal(result.detail, "O modelo de decisão do OpenRouter não devolveu uma escolha.");
+  assert.equal(calls.some(call => call.url.endsWith("/chat/completions")), false);
+});
+
+test("lista de decisão fora do ar não cai no chat", async t => {
+  const calls = decisionFetch(t, {list: () => new Response("x", {status: 503})});
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(result.reason, "decider_unavailable");
+  assert.equal(result.detail, "Não foi possível consultar os modelos de decisão do OpenRouter.");
+  assert.equal(calls.some(call => call.url.endsWith("/chat/completions")), false);
+});
+
+test("modelo de chat no OpenRouter segue pelo chat", async t => {
+  const calls = decisionFetch(t);
+  await triageWithModel("relato", {mode: "openrouter", model: "acme/chat-1"}, undefined, undefined, true, {openrouter: "k"});
+  assert.equal(calls.some(call => call.url === "https://openrouter.ai/api/v1/chat/completions"), true);
+  assert.equal(calls.some(call => call.url.endsWith("/decisions")), false);
+});
+
+test("busca no Decisor marca modelos de decisão", async t => {
+  const calls = decisionFetch(t);
+  const decider = await listModels("openrouter", {openrouter: "k"}, "decider");
+  assert.equal(decider.models.some(model => model.id === "typesafe/jev-1.14" && model.decision === true), true);
+  assert.equal(decider.models.find(model => model.decision).label, "Jev · decisão");
+  const analysis = await listModels("openrouter", {openrouter: "k"}, "analysis");
+  assert.equal(analysis.models.some(model => model.id === "typesafe/jev-1.14"), false);
+  assert.equal(calls.filter(call => call.url.includes("output_modalities")).length, 1);
+});
+
+test("ID nas duas listas do Decisor sai uma vez com decision", async t => {
+  decisionFetch(t);
+  t.mock.method(globalThis, "fetch", async url => String(url).includes("output_modalities=decisions")
+    ? Response.json(jevList) : Response.json({data: [{id: "typesafe/jev-1.14"}, {id: "acme/chat-1"}]}));
+  const {models} = await listModels("openrouter", {openrouter: "k"}, "decider");
+  const same = models.filter(model => model.id === "typesafe/jev-1.14");
+  assert.equal(same.length, 1);
+  assert.equal(same[0].decision, true);
+});
+
+test("Decisor OpenRouter com modelo de decisão e sem chave não chama a API", async t => {
+  const calls = decisionFetch(t);
+  const saved = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  t.after(() => { if (saved !== undefined) process.env.OPENROUTER_API_KEY = saved; });
+  const result = await triageWithModel("relato", {mode: "openrouter", model: "typesafe/jev-1.14"}, undefined, undefined, true, {});
+  assert.equal(result.reason, "decider_unavailable");
+  assert.ok(result.detail);
+  assert.equal(calls.some(call => call.url.endsWith("/decisions") || call.url.endsWith("/chat/completions")), false);
+});
+
+test("Claude Code não recebe chave salva", async t => {
+  const prior = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  t.after(() => { if (prior !== undefined) process.env.ANTHROPIC_API_KEY = prior; });
+  const runs = [];
+  t.mock.method(system, "run", async (program, args, options) => {
+    runs.push({args, options});
+    return {code: 0, diagnostics: "", output: Buffer.from(JSON.stringify({result: JSON.stringify({checks: ["review_lockfiles"]})}))};
+  });
+  const result = await testModel({provider: "claude"}, {anthropic: "fake-saved", claude: "fake-saved"});
+  assert.equal(result.status, "connected");
+  assert.equal(runs[0].args.includes("--bare"), false);
+  assert.doesNotMatch(JSON.stringify(runs[0].options.env), /fake-saved/);
+});
+
+test("catálogo grande (> 256 KiB) é aceito, mas resposta de chat grande continua recusada", async t => {
+  const rows = Array.from({length: 12_000}, (_, index) => ({id: `vendor/model-${index}`, name: "N".repeat(30)}));
+  assert.ok(JSON.stringify({data: rows}).length > 256 * 1024);
+  t.mock.method(globalThis, "fetch", async () => Response.json({data: rows}));
+  const {models} = await listModels("openrouter", {openrouter: "k"});
+  assert.equal(models.length, 2000);
+  globalThis.fetch.mock.restore();
+  t.mock.method(globalThis, "fetch", async () => Response.json({choices: [{message: {content: "x".repeat(300 * 1024)}}]}));
+  const outcome = await testModel({provider: "groq", model: "a"}, {groq: "k"});
+  assert.notEqual(outcome.status, "connected");
+  assert.doesNotMatch(JSON.stringify(outcome), /xxxx/);
+});
+
+test("Decisor de API sem chave na área do Decisor informa o que cadastrar", async t => {
+  const prior = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  t.after(() => { if (prior !== undefined) process.env.GROQ_API_KEY = prior; });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => { calls.push(String(url)); return Response.json({}); });
+  const result = await triageWithModel("relato", {mode: "groq", model: "m"}, undefined, undefined, true, {});
+  assert.equal(result.reason, "decider_unavailable");
+  assert.equal(result.detail, "Cadastre a chave da Groq API ou defina GROQ_API_KEY.");
+  assert.equal(calls.length, 0);
+  const noModel = await triageWithModel("relato", {mode: "groq"}, undefined, undefined, true, {groq: "k"});
+  assert.equal(noModel.detail, "Informe o ID do modelo.");
+});
+
+test("ID de modelo de decisão pode começar com til", () => {
+  assert.equal(modelConfig({provider: "openrouter", model: "~perplexity/guardian-decider-latest"}).model,
+    "~perplexity/guardian-decider-latest");
+  assert.throws(() => modelConfig({provider: "openrouter", model: "-x"}));
+});
+
+test("lista de decisão indisponível devolve o catálogo de chat com aviso", async t => {
+  decisionFetch(t, {list: () => new Response("x", {status: 503})});
+  const result = await listModels("openrouter", {openrouter: "k"}, "decider");
+  assert.equal(result.models.some(model => model.id === "acme/chat-1"), true);
+  assert.match(result.source, /modelos de decisão indisponíveis/);
+});
+
+test("HTTP 400/404/5xx no POST informam provedor e status, sem corpo", async t => {
+  const answer = status => t.mock.method(globalThis, "fetch", async () => new Response("segredo-do-corpo", {status}));
+  for (const [status, expected] of [[400, "A Groq API recusou o modelo ou os parâmetros (HTTP 400)."],
+    [404, "A Groq API recusou o modelo ou os parâmetros (HTTP 404)."], [503, "A Groq API está indisponível (HTTP 503)."]]) {
+    answer(status);
+    const outcome = await testModel({provider: "groq", model: "a"}, {groq: "k"});
+    assert.equal(outcome.detail, expected);
+    assert.doesNotMatch(JSON.stringify(outcome), /segredo-do-corpo/);
+    globalThis.fetch.mock.restore();
+  }
+});
+
+test("falha de conexão não ecoa a mensagem do fetch e chave de ambiente inválida conta como ausente", async t => {
+  t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Invalid header value: Bearer fake-secret-999"); });
+  await assert.rejects(() => listModels("groq", {groq: "k"}), error => {
+    assert.equal(error.message, "Não foi possível conectar à Groq API.");
+    return true;
+  });
+  globalThis.fetch.mock.restore();
+  const prior = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "fake\nsecret";
+  t.after(() => { if (prior === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = prior; });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => { calls.push(url); return Response.json({}); });
+  const missing = await testModel({provider: "groq", model: "a"}, {});
+  assert.notEqual(missing.status, "connected");
+  assert.equal(calls.length, 0);
 });

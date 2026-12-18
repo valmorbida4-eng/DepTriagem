@@ -33,6 +33,8 @@ export interface AnalyzeInput {
   decider?: DeciderConfig;
   allowExternal?: boolean;
   credentials?: Partial<Record<Provider, string>>;
+  /** Chaves da área do Decisor; nunca valem para os modelos de análise. */
+  deciderCredentials?: Partial<Record<Provider, string>>;
 }
 interface FileSource { path: string; read?(limit: number): Promise<Buffer>; gap?: string }
 interface Lock { path: string; ecosystem: Source; sha256: string; file: string; status: string }
@@ -496,7 +498,7 @@ export async function analyze(input: AnalyzeInput, progress?: ReportProgress) {
         findings_count: details.findings.length,
         maximum_priority_count: details.findings.filter(finding => finding.priority === "maximum").length,
         coverage, coverage_issues: issueCodes,
-      }, input.decider, input.allowExternal, input.credentials);
+      }, input.decider, input.allowExternal, input.deciderCredentials);
     }
     step(total, "Relatório preparado");
     return {...details, schema_version: 1, source, generated_at: new Date().toISOString(), scanner_version: tool.version,

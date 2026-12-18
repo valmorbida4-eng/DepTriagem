@@ -5,20 +5,24 @@ import {join} from "node:path";
 import {createInterface} from "node:readline";
 import {chat, externalDecider, LauncherResponseError, ModelExecutionError, triage, type Chat, type DeciderConfig} from "./launcher";
 import {port, resolveExecutable, run, toolProgram} from "./system";
+import {catalogMaxBytes, anthropicChat, compatChat, compatModels, compatProviders, openAiModels, openRouterDecide, openRouterDecisionModels, post, providerJson, type CompatProvider} from "./api-providers";
 
-export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini"] as const;
+export const providers = ["off", "launcher", "openai", "codex", "claude", "opencode-cli", "agy", "opencode", "gemini", "anthropic", "openrouter", "fireworks", "groq", "zenmux"] as const;
 export type Provider = typeof providers[number];
 const standardEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
 export const modelEfforts: Partial<Record<Provider, readonly string[]>> = {
   openai: ["none", "minimal", ...standardEfforts], codex: ["minimal", ...standardEfforts], claude: standardEfforts,
   "opencode-cli": ["none", "minimal", ...standardEfforts], agy: standardEfforts,
   gemini: ["low", "medium", "high"], launcher: ["none", "server"],
+  anthropic: standardEfforts, openrouter: compatProviders.openrouter.efforts, fireworks: compatProviders.fireworks.efforts,
+  groq: compatProviders.groq.efforts, zenmux: compatProviders.zenmux.efforts,
 };
 export interface Model {provider: Provider; model?: string; effort?: string; port?: number; seconds?: number}
 export interface ModelPlan {agent: Model; reviewer: Model}
-export interface ListedModel {id: string; label: string; efforts?: string[]}
-export const modelListings: readonly Provider[] = ["codex", "claude", "opencode-cli", "agy"];
-type Credentials = Partial<Record<Provider, string>>;
+export interface ListedModel {id: string; label: string; efforts?: string[]; decision?: boolean}
+export const apiProviders: readonly Provider[] = ["anthropic", "openai", "gemini", "opencode", "openrouter", "fireworks", "groq", "zenmux"];
+export const modelListings: readonly Provider[] = ["codex", "claude", "opencode-cli", "agy", ...apiProviders];
+export type Credentials = Partial<Record<Provider, string>>;
 const checks = {
   review_lockfiles: "Revisar manifestos e lockfiles ausentes ou incompletos.",
   check_runtime_scope: "Confirmar em quais ambientes e componentes os pacotes são usados.",
@@ -30,10 +34,17 @@ type Check = keyof typeof checks;
 const schema = {type: "object", required: ["checks"], additionalProperties: false, properties: {
   checks: {type: "array", items: {type: "string", enum: Object.keys(checks)}},
 }};
-const envKeys: Partial<Record<Provider, string>> = {
-  openai: "OPENAI_API_KEY", claude: "ANTHROPIC_API_KEY", opencode: "OPENCODE_API_KEY", agy: "GEMINI_API_KEY", gemini: "GEMINI_API_KEY",
+/** Variáveis de ambiente por provedor de API; a primeira é a exibida nas mensagens. */
+export const envKeyNames: Partial<Record<Provider, string[]>> = {
+  anthropic: ["ANTHROPIC_API_KEY"], openai: ["OPENAI_API_KEY"], gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  opencode: ["OPENCODE_API_KEY"], openrouter: [compatProviders.openrouter.env], fireworks: [compatProviders.fireworks.env],
+  groq: [compatProviders.groq.env], zenmux: [compatProviders.zenmux.env],
 };
-const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:/~-]{0,119}$/;
+const envKeys: Partial<Record<Provider, string>> = Object.fromEntries(Object.entries(envKeyNames).map(([id, names]) => [id, names![0]]));
+const apiLabels: Partial<Record<Provider, string>> = {anthropic: "Anthropic API", openai: "OpenAI API", gemini: "Gemini API",
+  opencode: "OpenCode Zen API", ...Object.fromEntries(Object.entries(compatProviders).map(([id, item]) => [id, item.label]))};
+const isCompat = (provider: Provider): provider is CompatProvider => Object.hasOwn(compatProviders, provider);
+const modelId = /^[a-zA-Z0-9~][a-zA-Z0-9._:/~-]{0,119}$/;
 export const external = (provider: Provider) => provider !== "off" && provider !== "launcher";
 
 export function modelConfig(value: unknown, fallback: Provider = "off"): Model {
@@ -45,8 +56,10 @@ export function modelConfig(value: unknown, fallback: Provider = "off"): Model {
     throw new Error("Identificador de modelo inválido.");
   }
   const effort = typeof input.effort === "string" ? input.effort.trim() : "";
-  if (effort && !modelEfforts[provider]?.includes(effort)) throw new Error("Esfor\u00e7o incompat\u00edvel com o provedor.");
-  return {provider, model: model || undefined, effort: effort || undefined, port: provider === "launcher" && input.port !== undefined ? port(input.port) : undefined,
+  const supported = Boolean(effort) && Boolean(modelEfforts[provider]?.includes(effort));
+  // Esforço salvo que a API não aceita mais é ignorado; os CLIs continuam recusando.
+  if (effort && !supported && !apiProviders.includes(provider)) throw new Error("Esfor\u00e7o incompat\u00edvel com o provedor.");
+  return {provider, model: model || undefined, effort: supported ? effort : undefined, port: provider === "launcher" && input.port !== undefined ? port(input.port) : undefined,
     seconds: Number.isFinite(input.seconds) ? Math.max(1, Math.min(provider === "launcher" ? 900 : 120, input.seconds!)) : undefined};
 }
 
@@ -56,20 +69,15 @@ export function modelPlan(value: unknown): ModelPlan {
 }
 
 function credential(provider: Provider, credentials: Credentials) {
-  const key = envKeys[provider];
-  return key ? credentials[provider] || process.env[key] ||
-    (provider === "gemini" ? process.env.GOOGLE_API_KEY : undefined) : undefined;
+  const names = envKeyNames[provider];
+  // Chave do ambiente com caractere de controle ou fora do formato conta como ausente (evita eco do cabeçalho no erro do fetch).
+  return names ? credentials[provider] || names.map(name => process.env[name]).find(value => value && /^[\x21-\x7e]{1,4096}$/.test(value)) : undefined;
 }
 
-export function credentialStatus(credentials: Credentials) {
-  return Object.fromEntries(Object.keys(envKeys).map(key => [key, Boolean(credential(key as Provider, credentials))]));
-}
-
-export function setCredential(credentials: Credentials, provider: Provider, key: unknown) {
-  if (!Object.hasOwn(envKeys, provider) || typeof key !== "string" || key.length > 4096 ||
-      (key && !/^[\x21-\x7e]+$/.test(key))) throw new Error("Credencial inválida.");
-  if (key) credentials[provider] = key;
-  else delete credentials[provider];
+/** Os CLIs nunca recebem chave salva: só a variável de ambiente do processo. */
+function cliKey(provider: Provider) {
+  return provider === "claude" ? process.env.ANTHROPIC_API_KEY || undefined
+    : provider === "agy" ? process.env.GEMINI_API_KEY || undefined : undefined;
 }
 
 function selections(raw: string): Check[] {
@@ -77,35 +85,6 @@ function selections(raw: string): Check[] {
   if (!Array.isArray(value.checks) || value.checks.length > 5 ||
       value.checks.some(key => typeof key !== "string" || !Object.hasOwn(checks, key))) throw new Error("Formato inválido.");
   return [...new Set(value.checks)] as Check[];
-}
-
-async function post(url: string, headers: Record<string, string>, input: object, seconds: number) {
-  return providerJson(url, {method: "POST", headers: {"Content-Type": "application/json", ...headers},
-    body: JSON.stringify(input)}, seconds);
-}
-
-async function providerJson(url: string, init: RequestInit, seconds: number) {
-  const response = await fetch(url, {...init, redirect: "error", signal: AbortSignal.timeout(seconds * 1000)});
-  if (!response.ok || !response.body) {
-    await response.body?.cancel();
-    if (init.method !== "POST" && [400, 401, 403].includes(response.status)) {
-      throw new Error("A API recusou a consulta ao catálogo. Confira a chave e o acesso aos modelos.");
-    }
-    throw new Error("Falha na API do provedor.");
-  }
-  const stream = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const {value, done} = await stream.read();
-      if (done) break;
-      size += value.length;
-      if (size > 256 * 1024) throw new Error("Resposta muito grande.");
-      chunks.push(value);
-    }
-  } finally { await stream.cancel().catch(() => undefined); }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 function runtimeEnv() {
@@ -220,33 +199,22 @@ function openCodeFailure(output: Buffer): Error {
   return new Error("OpenCode CLI indisponível.");
 }
 
-async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: number, localPort?: number) {
+async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: number) {
   const id = model.model;
   if (!id || !modelId.test(id)) throw new Error("Informe o ID do modelo do OpenCode.");
   const [provider] = id.split("/");
   const tool = await openCodeTool(cwd);
-  const auth = localPort === undefined ? await openCodeAuth(tool, cwd) : {};
-  if (localPort === undefined && (!id.includes("/") ||
-    !(Object.hasOwn(openCodeKeys, provider) || connectedOpenCodeProviders(auth).includes(provider)))) {
+  const auth = await openCodeAuth(tool, cwd);
+  if (!id.includes("/") || !(Object.hasOwn(openCodeKeys, provider) || connectedOpenCodeProviders(auth).includes(provider))) {
     throw new Error("Informe provedor/modelo de um provedor integrado do OpenCode CLI.");
   }
-  const {program, env} = await openCodeSession(cwd, tool, localPort === undefined ? [provider] : [], auth);
-  if (localPort !== undefined) {
-    env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
-      ...JSON.parse(env.OPENCODE_CONFIG_CONTENT), enabled_providers: ["deptriagem-local"],
-      provider: {"deptriagem-local": {npm: "@ai-sdk/openai-compatible", name: "Servidor local do DepTriagem",
-        options: {baseURL: `http://127.0.0.1:${localPort}/v1`, apiKey: process.env.DEPTRIAGEM_CHAT_TOKEN || "local"},
-        models: {[id]: {name: id, tool_call: false}},
-      }},
-    });
-  }
+  const {program, env} = await openCodeSession(cwd, tool, [provider], auth);
   const attachment = join(cwd, "orientacao.txt");
   await writeFile(attachment, prompt, {flag: "wx", mode: 0o600});
-  const target = localPort === undefined ? id : "deptriagem-local/" + id;
   // 1.x: --pure e --variant. 2.x: servidor privado (--standalone, sem o serviço em segundo plano) e modelo#variante.
   const args = tool.major === 1
-    ? ["run", "--pure", "--format", "json", "--model", target, ...(model.effort ? ["--variant", model.effort] : [])]
-    : ["run", "--standalone", "--format", "json", "--model", model.effort ? `${target}#${model.effort}` : target];
+    ? ["run", "--pure", "--format", "json", "--model", id, ...(model.effort ? ["--variant", model.effort] : [])]
+    : ["run", "--standalone", "--format", "json", "--model", model.effort ? `${id}#${model.effort}` : id];
   args.push("--file", attachment, "--", "Responda à orientação no arquivo anexado.");
   const runResult = await run(program, args, {cwd, env, timeout, limit: 256 * 1024});
   if (runResult.code) throw openCodeFailure(runResult.output);
@@ -255,22 +223,23 @@ async function runOpenCode(model: Model, prompt: string, cwd: string, timeout: n
 }
 
 export function deciderProvider(mode: DeciderConfig["mode"]): Provider {
-  return mode === "opencode" || mode === "opencode-local" ? "opencode-cli"
+  return mode === "opencode" ? "opencode-cli"
     : mode === "opencode-zen" ? "opencode" : externalDecider(mode) ? mode as Provider : "off";
 }
 
 export function triageWithModel(report: string, config: DeciderConfig, threshold?: number, note?: Chat, allowExternal = false,
   credentials: Credentials = {}, analysis = false) {
-  if (!externalDecider(config.mode) && config.mode !== "opencode-local") return triage(report, config, threshold, note, {analysis});
-  return triage(report, config, threshold, note, {analysis, allowExternal, runModel: async (messages, responseSchema) => {
+  if (!externalDecider(config.mode)) return triage(report, config, threshold, note, {analysis});
+  return triage(report, config, threshold, note, {analysis, allowExternal, runModel: async (messages, responseSchema, request) => {
     const model = modelConfig({provider: deciderProvider(config.mode), model: config.model, effort: config.effort});
-    if (config.mode !== "opencode-local") {
-      return modelResponse(model, messages[0].content, messages[1].content, credentials, responseSchema, "deptriagem_routing");
+    if (config.mode === "openrouter") {
+      const key = credential("openrouter", credentials);
+      if (!key) throw new ModelExecutionError("Cadastre a chave da OpenRouter API ou defina OPENROUTER_API_KEY.");
+      if ((await openRouterDecisionModels()).some(item => item.id === config.model)) {
+        return openRouterDecide(key, config.model ?? "", request.report, request.criteria, model.seconds ?? (model.effort ? 120 : 60));
+      }
     }
-    const cwd = await mkdtemp(join(tmpdir(), "deptriagem-opencode-decision-"));
-    try {
-      return await runOpenCode(model, messages.map(message => message.content).join("\n"), cwd, 120_000, port(config.port, 8080));
-    } finally { await rm(cwd, {recursive: true, force: true, maxRetries: 5, retryDelay: 100}); }
+    return modelResponse(model, messages[0].content, messages[1].content, credentials, responseSchema, "deptriagem_routing");
   }});
 }
 
@@ -363,7 +332,7 @@ async function claudeModels(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://api.anthropic.com/v1/models?limit=50");
     if (after) url.searchParams.set("after_id", after);
-    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15);
+    const response = await providerJson(url.href, {headers: {"anthropic-version": "2023-06-01", "x-api-key": key}}, 15, "Anthropic API", catalogMaxBytes);
     if (!Array.isArray(response.data)) throw new Error("Lista de modelos inválida da Anthropic.");
     for (const row of response.data) {
       if (typeof row?.id !== "string") continue;
@@ -386,7 +355,7 @@ async function claudeCliModels(): Promise<ListedModel[]> {
     env: {...runtimeEnv(), CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR},
     input: JSON.stringify({type: "control_request", request_id: id, request: {subtype: "initialize"}}) + "\n",
   });
-  const failure = () => new Error("O Claude Code não retornou modelos. Verifique a sessão do CLI ou cadastre a chave Anthropic.");
+  const failure = () => new Error("O Claude Code não retornou modelos. Verifique a sessão do CLI ou defina ANTHROPIC_API_KEY no ambiente.");
   if (result.code) throw failure();
   for (const line of result.output.toString().split(/\r?\n/)) {
     if (!line.trim().startsWith("{")) continue;
@@ -412,7 +381,7 @@ async function agyCliModels() {
   });
   if (result.code) {
     if (/sign in|not logged in|gemini_api_key/i.test(result.diagnostics)) {
-      throw new Error("Entre na conta pelo Antigravity CLI ou cadastre a chave Gemini para consultar modelos.");
+      throw new Error("Entre na conta pelo Antigravity CLI ou defina GEMINI_API_KEY no ambiente para consultar modelos.");
     }
     throw new Error("O Antigravity CLI não retornou a lista de modelos. Verifique a conexão do CLI.");
   }
@@ -428,7 +397,7 @@ async function geminiModelIds(key: string) {
   for (let page = 0; page < 5; page++) {
     const url = new URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100");
     if (token) url.searchParams.set("pageToken", token);
-    const response = await providerJson(url.href, {headers: {"x-goog-api-key": key}}, 15);
+    const response = await providerJson(url.href, {headers: {"x-goog-api-key": key}}, 15, "Gemini API", catalogMaxBytes);
     if (!Array.isArray(response.models)) throw new Error("Lista de modelos inválida do Gemini.");
     for (const row of response.models) {
       if (typeof row?.name !== "string" || !row.name.startsWith("models/gemini-") ||
@@ -443,12 +412,26 @@ async function geminiModelIds(key: string) {
   return models;
 }
 
-export async function listModels(provider: Provider, credentials: Credentials = {}) {
+export async function listModels(provider: Provider, credentials: Credentials = {}, area: "analysis" | "decider" = "analysis") {
   if (!modelListings.includes(provider)) throw new Error("A busca de modelos não está disponível para este provedor.");
-  const key = credential(provider, credentials);
+  const key = provider === "claude" || provider === "agy" ? cliKey(provider) : credential(provider, credentials);
   let models: ListedModel[];
   let source: string;
-  if (provider === "claude") {
+  let decisionsMissing = false;
+  if (apiProviders.includes(provider)) {
+    if (!key) throw new Error(`Cadastre a chave da ${apiLabels[provider]} ou defina ${envKeys[provider]}.`);
+    if (provider === "anthropic") models = await claudeModels(key);
+    else if (provider === "openai") models = await openAiModels("https://api.openai.com/v1/models", key, apiLabels.openai!);
+    else if (provider === "opencode") models = await openAiModels("https://opencode.ai/zen/v1/models", key, apiLabels.opencode!);
+    else if (provider === "gemini") models = await geminiModelIds(key);
+    else {
+      models = await compatModels(provider as CompatProvider, key);
+      if (provider === "openrouter" && area === "decider") {
+        try { models = [...await openRouterDecisionModels(), ...models]; } catch { decisionsMissing = true; }
+      }
+    }
+    source = `Catálogo da ${apiLabels[provider]}` + (decisionsMissing ? " (modelos de decisão indisponíveis)" : "");
+  } else if (provider === "claude") {
     models = key ? await claudeModels(key) : await claudeCliModels();
     source = key ? "Catálogo da API Anthropic" : "Claude Code CLI";
   } else if (provider === "agy") {
@@ -485,7 +468,7 @@ export async function listModels(provider: Provider, credentials: Credentials = 
 
 function cliExecutionError(provider: string, diagnostic: string, apiKey: boolean) {
   if (/failed to authenticate|authentication required|not logged in|sign in|oauth session expired|invalid.*api.key|unauthorized/i.test(diagnostic)) {
-    return new ModelExecutionError(apiKey ? `O ${provider} recusou a chave. Confira a credencial da sessão.`
+    return new ModelExecutionError(apiKey ? `O ${provider} recusou a chave da variável de ambiente.`
       : `A sessão do ${provider} está indisponível ou expirada. Renove o login na CLI e teste novamente.`);
   }
   if (/invalid model selection|model.*(?:not found|not available|not recognized|unsupported|invalid)|(?:invalid|unsupported).*effort/i.test(diagnostic)) {
@@ -517,7 +500,8 @@ async function runAgy(model: Model, prompt: string, cwd: string, timeout: number
   throw new ModelExecutionError("O Antigravity CLI não retornou uma resposta.");
 }
 
-async function runAgent(model: Model, prompt: string, key: string | undefined, responseSchema: object) {
+async function runAgent(model: Model, prompt: string, responseSchema: object) {
+  const key = cliKey(model.provider);
   const cwd = await mkdtemp(join(tmpdir(), "deptriagem-model-"));
   try {
     const timeout = (model.seconds ?? (model.effort ? 120 : 90)) * 1000;
@@ -578,21 +562,29 @@ async function modelResponse(model: Model, system: string, user: string, credent
     seconds: model.seconds ?? fallback?.seconds, serverThinking: model.effort === "server"},
   {type: "json_schema", json_schema: {name, strict: true, schema: responseSchema}});
   if (["claude", "codex", "opencode-cli", "agy"].includes(model.provider)) {
-    return runAgent(model, system + "\n" + user, key, responseSchema);
+    return runAgent(model, system + "\n" + user, responseSchema);
+  }
+  if (apiProviders.includes(model.provider)) {
+    if (!key) throw new ModelExecutionError(`Cadastre a chave da ${apiLabels[model.provider]} ou defina ${envKeys[model.provider]}.`);
+    if (!id) throw new ModelExecutionError("Informe o ID do modelo.");
   }
   if (!key || !id) throw new Error("Modelo ou credencial ausente.");
+  if (model.provider === "anthropic") return anthropicChat(key, {id, effort: model.effort}, system, user, seconds, responseSchema);
+  if (isCompat(model.provider)) {
+    return compatChat(model.provider, key, {id, effort: model.effort}, system, user, responseSchema, name, seconds);
+  }
   if (model.provider === "openai") {
     const result = await post("https://api.openai.com/v1/responses", {Authorization: "Bearer " + key},
       {model: id, store: false, instructions: system, input: user, max_output_tokens: model.effort ? 8192 : 1000,
         ...(model.effort ? {reasoning: {effort: model.effort}} : {}),
-        text: {format: {type: "json_schema", name, strict: true, schema: responseSchema}}}, seconds);
+        text: {format: {type: "json_schema", name, strict: true, schema: responseSchema}}}, seconds, apiLabels.openai);
     return (result.output ?? []).filter((item: {type: string}) => item.type === "message")
       .flatMap((item: {content: {type: string; text: string}[]}) => item.content)
       .filter((item: {type: string}) => item.type === "output_text").map((item: {text: string}) => item.text).join("");
   }
   if (model.provider === "opencode") {
     const result = await post("https://opencode.ai/zen/v1/chat/completions", {Authorization: "Bearer " + key},
-      {model: id, messages, max_tokens: 1000}, seconds);
+      {model: id, messages, max_tokens: 1000}, seconds, apiLabels.opencode);
     return result.choices?.[0]?.message?.content;
   }
   const budget: Record<string, number> = {low: 1024, medium: 4096, high: 8192};
@@ -603,7 +595,7 @@ async function modelResponse(model: Model, system: string, user: string, credent
     systemInstruction: {parts: [{text: system}]}, contents: [{role: "user", parts: [{text: user}]}],
     generationConfig: {responseMimeType: "application/json", responseJsonSchema: responseSchema,
       maxOutputTokens: model.effort ? 12288 : 1500, thinkingConfig},
-  }, seconds);
+  }, seconds, apiLabels.gemini);
   return result.candidates?.[0]?.content?.parts?.filter((part: {thought?: boolean}) => !part.thought)
     .map((part: {text?: string}) => part.text).join("");
 }
@@ -618,11 +610,10 @@ function modelError(model: Model, error: unknown) {
 
 export async function testModel(model: Model, credentials: Credentials = {}, fallback?: Model) {
   if (model.provider === "off") return {status: "disabled"};
-  if (Object.hasOwn(envKeys, model.provider) &&
-      !["claude", "agy"].includes(model.provider) && !credential(model.provider, credentials)) {
+  if (Object.hasOwn(envKeys, model.provider) && !credential(model.provider, credentials)) {
     return {status: "missing_credential"};
   }
-  if (["openai", "opencode", "opencode-cli", "gemini"].includes(model.provider) && !model.model) return {status: "missing_model"};
+  if ((apiProviders.includes(model.provider) || model.provider === "opencode-cli") && !model.model) return {status: "missing_model"};
   try {
     selections(await ask(model, "agent", {languages: {}, coverage_issues: ["no_packages_scanned"], findings_count: 0},
       [], credentials, fallback));
