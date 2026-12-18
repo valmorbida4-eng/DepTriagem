@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 0.14.2
+
+- O progresso das operações (por exemplo, **Atualizar OSV e CISA KEV**) passa a flutuar no canto inferior direito da janela, e a mensagem de status fica numa barra fixa embaixo. Antes os dois ficavam fora da tela quando a página estava rolada, e só o botão desativado indicava que algo estava acontecendo.
+
 ## 0.14.1
 
 - O DepTriagem passa a confiar também nos certificados instalados no sistema, além dos que vêm com o Node. Antivírus como o Kaspersky e proxies corporativos inspecionam a conexão com um certificado próprio, e as APIs (por exemplo, a OpenRouter) falhavam com **Não foi possível conectar**.

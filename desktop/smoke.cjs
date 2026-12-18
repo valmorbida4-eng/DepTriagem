@@ -167,6 +167,12 @@ require("../build/electron/main.js");
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     assert.deepEqual(await currentProgress(), {completed: 2, total: 5});
+    assert.deepEqual(await execute(`(() => {
+      scrollTo(0, document.documentElement.scrollHeight);
+      const inView = element => { const box = element.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; };
+      return {progress: inView(document.querySelector('#operations')), status: inView(document.querySelector('#status'))};
+    })()`), {progress: true, status: true}, "progresso e status ficam visíveis com a página rolada");
+    await execute("scrollTo(0, 0)");
     finish();
     for (let index = 0; index < 40; index++) {
       if (await execute("document.querySelector('#operations').hidden")) break;

@@ -70,7 +70,12 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 8px 6px; text-align: left; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); }
 progress { display: block; width: 100%; height: 8px; margin-top: 12px; accent-color: var(--mint); }
-footer p { border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); font-size: 12px; margin: 0 0 15px; }
+body { padding-bottom: 40px; }
+/* Barra de status presa ao rodapé da janela: o resultado de qualquer ação fica visível sem rolar a página. */
+#status { position: fixed; z-index: 3; inset-inline: 0; bottom: 0; margin: 0; max-height: 30vh; overflow: auto;
+  padding: 7px max(25px, calc((100vw - 1150px) / 2 + 25px)); background: var(--bg); border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 12px; }
+#status[data-error="true"] { color: var(--danger-text); }
 [data-error="true"] { color: var(--danger-text); }
 .badge[data-state="disconnected"] { color: var(--muted); background: var(--field); }
 .badge[data-state="stopped"], .badge[data-state="unverified"] {
@@ -93,8 +98,10 @@ footer p { border-top: 1px solid var(--line); padding-top: 8px; color: var(--mut
 #model-roles fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 #model-roles legend { padding-inline: 5px; font-weight: 600; }
 
-#operations { display: grid; gap: 8px; margin-top: 12px; }
-.operation { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; }
+/* Progresso flutuante acima da barra de status, visível em qualquer ponto da página. */
+#operations { position: fixed; z-index: 4; right: 16px; bottom: 44px; width: min(420px, calc(100vw - 32px));
+  max-height: 50vh; overflow: auto; display: grid; gap: 8px; }
+.operation { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 35%); }
 .operation > div + div { margin-top: 8px; }
 .operation span { color: var(--text); font-size: 13px; }
 .operation progress { margin-top: 5px; }
