@@ -405,15 +405,32 @@ test("esforço só onde o provedor aceita", async t => {
   assert.equal(bodies[2].reasoning_effort, "medium");
 });
 
-test("Anthropic com esforço envia output_config", async t => {
+test("Anthropic envia esforço e schema JSON em output_config", async t => {
   const bodies = [];
   t.mock.method(globalThis, "fetch", async (url, request) => {
     bodies.push(JSON.parse(request.body));
     return Response.json({content: [{type: "text", text: '{"checks":[]}'}]});
   });
   await testModel({provider: "anthropic", model: "claude-x", effort: "high"}, {anthropic: "k"});
-  assert.deepEqual(bodies[0].output_config, {effort: "high"});
+  assert.equal(bodies[0].output_config.effort, "high");
+  assert.equal(bodies[0].output_config.format.type, "json_schema");
+  assert.equal(bodies[0].output_config.format.schema.type, "object");
   assert.equal(bodies[0].max_tokens, 8192);
+  await testModel({provider: "anthropic", model: "claude-x"}, {anthropic: "k"});
+  assert.equal(bodies[1].output_config.effort, undefined);
+  assert.equal(bodies[1].output_config.format.type, "json_schema");
+});
+
+test("Decisor Anthropic pede schema de roteamento e aceita a resposta", async t => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({content: [{type: "text", text: JSON.stringify({choice: "security",
+      probabilities: {security: .95, functional_bug: .03, needs_review: .02}})}]});
+  });
+  const result = await triageWithModel("relato", {mode: "anthropic", model: "claude-x"}, undefined, undefined, true, {anthropic: "k"});
+  assert.equal(result.queue, "security");
+  assert.deepEqual(bodies[0].output_config.format.schema.properties.choice.enum, ["security", "functional_bug", "needs_review"]);
 });
 
 const {resetDecisionModelsCache} = require("../../build/electron/api-providers");

@@ -113,11 +113,13 @@ export async function openAiModels(url: string, key: string, label: string): Pro
 export const compatModels = (provider: CompatProvider, key: string) =>
   openAiModels(compatProviders[provider].base + "/models", key, compatProviders[provider].label);
 
-// Esforço: output_config.effort (API Messages, sem beta), conforme a skill claude-api.
-export async function anthropicChat(key: string, model: ModelChoice, system: string, user: string, seconds: number): Promise<string> {
+// Esforço em output_config.effort e saída estruturada em output_config.format (API Messages, sem beta).
+// Sem o schema, o modelo devolve o JSON entre crases e com justificativa, e o Decisor descarta a resposta.
+export async function anthropicChat(key: string, model: ModelChoice, system: string, user: string, seconds: number,
+  schema: object): Promise<string> {
   const result = await post(anthropicBase + "/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, {
     model: model.id, max_tokens: model.effort ? 8192 : 1000, system, messages: [{role: "user", content: user}],
-    ...(model.effort ? {output_config: {effort: model.effort}} : {}),
+    output_config: {...(model.effort ? {effort: model.effort} : {}), format: {type: "json_schema", schema}},
   }, seconds, "Anthropic API");
   if (!Array.isArray(result.content)) throw new ModelExecutionError("A Anthropic API não retornou uma resposta.");
   return result.content.filter((block: {type?: string}) => block?.type === "text")

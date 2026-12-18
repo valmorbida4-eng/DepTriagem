@@ -569,7 +569,7 @@ async function modelResponse(model: Model, system: string, user: string, credent
     if (!id) throw new ModelExecutionError("Informe o ID do modelo.");
   }
   if (!key || !id) throw new Error("Modelo ou credencial ausente.");
-  if (model.provider === "anthropic") return anthropicChat(key, {id, effort: model.effort}, system, user, seconds);
+  if (model.provider === "anthropic") return anthropicChat(key, {id, effort: model.effort}, system, user, seconds, responseSchema);
   if (isCompat(model.provider)) {
     return compatChat(model.provider, key, {id, effort: model.effort}, system, user, responseSchema, name, seconds);
   }
