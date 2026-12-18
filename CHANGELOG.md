@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.14.1
+
+- O DepTriagem passa a confiar também nos certificados instalados no sistema, além dos que vêm com o Node. Antivírus como o Kaspersky e proxies corporativos inspecionam a conexão com um certificado próprio, e as APIs (por exemplo, a OpenRouter) falhavam com **Não foi possível conectar**.
+- Quando a conexão falha por certificado, a mensagem diz isso e sugere conferir antivírus ou proxy; nas outras falhas de conexão, a mensagem inclui o código técnico (por exemplo, `ECONNRESET`).
+
 ## 0.14.0
 
 - Remove do Decisor a opção **OpenCode CLI · servidor local** (`--decider opencode-local`); a opção restante passa a se chamar só **OpenCode CLI**. Para um modelo local, use **Modelo local via API de chat**, que chama o mesmo `/v1/chat/completions`. Configurações salvas com o modo antigo passam para a API de chat com a mesma porta e o mesmo modelo.

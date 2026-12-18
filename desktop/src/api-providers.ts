@@ -38,6 +38,8 @@ async function errorBody(response: Response) {
   return Buffer.concat(chunks).toString("utf8", 0, 16 * 1024);
 }
 
+const certificateErrors = /^(SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_GET_ISSUER_CERT(_LOCALLY)?|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_[A-Z_]+|ERR_TLS_CERT_ALTNAME_INVALID)$/;
+
 // O corpo do erro só é lido para detectar limite ou saldo; ele nunca entra na mensagem (pode ecoar a chave).
 export async function providerJson(url: string, init: RequestInit, seconds: number, label = "API",
   maxBytes = 256 * 1024): Promise<any> {
@@ -47,7 +49,12 @@ export async function providerJson(url: string, init: RequestInit, seconds: numb
   } catch (error) {
     const name = (error as {name?: string})?.name;
     if (name === "TimeoutError" || name === "AbortError") throw new ModelExecutionError(`A ${label} demorou demais para responder.`);
-    throw new Error(`Não foi possível conectar à ${label}.`);
+    const code = (error as {cause?: {code?: unknown}})?.cause?.code;
+    if (typeof code === "string" && certificateErrors.test(code)) {
+      throw new ModelExecutionError(`A ${label} usa um certificado que o DepTriagem não reconhece (${code}). ` +
+        "Um antivírus ou proxy pode estar inspecionando a conexão.");
+    }
+    throw new Error(`Não foi possível conectar à ${label}${typeof code === "string" && /^[A-Z_]{3,40}$/.test(code) ? ` (${code})` : ""}.`);
   }
   if (!response.ok || !response.body) {
     const status = response.status;
