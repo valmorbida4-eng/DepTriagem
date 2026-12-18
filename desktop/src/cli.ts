@@ -9,10 +9,12 @@ import {catalogStatus, installScanner, syncCatalogs} from "./catalogs";
 import {deciderConfig, defaultChatSeconds} from "./launcher";
 import {mcpConfig, mcpTarget, serveMcp} from "./mcp";
 import {listModels, modelConfig, testModel, triageWithModel} from "./models";
-import {atomicJson, message, port, setToolOverrides, version} from "./system";
+import {atomicJson, message, port, setToolOverrides, trustSystemCertificates, version} from "./system";
 import {checkUpdate, fetchUpdate, lastInstall, launchVerifiedUpdate} from "./updates";
 import {migratePreviousProfile} from "./migration";
 import {startServer} from "./server";
+
+trustSystemCertificates();
 
 const help = `DepTriagem ${version}
 

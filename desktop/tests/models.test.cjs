@@ -600,3 +600,30 @@ test("falha de conexão não ecoa a mensagem do fetch e chave de ambiente invál
   assert.notEqual(missing.status, "connected");
   assert.equal(calls.length, 0);
 });
+
+test("certificado interceptado (antivírus ou proxy) vira mensagem clara", async t => {
+  const fail = code => t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed", {cause: Object.assign(new Error("tls"), {code})});
+  });
+  fail("SELF_SIGNED_CERT_IN_CHAIN");
+  const result = await testModel({provider: "openrouter", model: "a"}, {openrouter: "k"});
+  assert.match(result.detail, /^A OpenRouter API usa um certificado que o DepTriagem não reconhece/);
+  assert.match(result.detail, /antivírus ou proxy/);
+  globalThis.fetch.mock.restore();
+  fail("ECONNRESET");
+  await assert.rejects(listModels("openrouter", {openrouter: "k"}), {message: "Não foi possível conectar à OpenRouter API (ECONNRESET)."});
+  globalThis.fetch.mock.restore();
+});
+
+test("confia nos certificados do Windows além dos do Node", () => {
+  const tls = require("node:tls");
+  const before = tls.getCACertificates("default");
+  try {
+    assert.equal(system.trustSystemCertificates(), true);
+    // O Node reescreve o PEM ao definir a lista; compara pela impressão digital.
+    const print = cert => new (require("node:crypto").X509Certificate)(cert).fingerprint256;
+    const now = new Set(tls.getCACertificates("default").map(print));
+    for (const cert of tls.getCACertificates("system")) assert.ok(now.has(print(cert)));
+    for (const cert of tls.getCACertificates("bundled")) assert.ok(now.has(print(cert)));
+  } finally { tls.setDefaultCACertificates(before); }
+});

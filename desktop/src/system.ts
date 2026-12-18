@@ -6,6 +6,7 @@ import {createHash, randomUUID} from "node:crypto";
 import {constants, createReadStream} from "node:fs";
 import {access, mkdir, open, readFile, realpath, rename, rm, stat} from "node:fs/promises";
 import {homedir} from "node:os";
+import * as tls from "node:tls";
 import {delimiter, dirname, extname, isAbsolute, join, parse, relative, sep} from "node:path";
 
 const platformDataDir = process.platform === "darwin" ? join(homedir(), "Library", "Application Support")
@@ -14,6 +15,16 @@ const platformDataDir = process.platform === "darwin" ? join(homedir(), "Library
 export const dataDir = process.env.DEPTRIAGEM_DATA_DIR ||
   join(platformDataDir || join(homedir(), ".local", "share"), "DepTriagem");
 export const version = (require("./version.json") as {version: string}).version;
+/** Soma os certificados do sistema aos do Node. Antivírus (Kaspersky) e proxies corporativos refazem o TLS com uma
+ * raiz própria instalada no Windows; sem isso o Node recusa a conexão (SELF_SIGNED_CERT_IN_CHAIN). */
+export function trustSystemCertificates(): boolean {
+  try {
+    const merged = new Set(["bundled", "system", "default"].flatMap(kind => tls.getCACertificates(kind as "default")));
+    tls.setDefaultCACertificates([...merged]);
+    return true;
+  } catch { return false; }
+}
+
 export const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 export async function json<T>(path: string): Promise<T> {

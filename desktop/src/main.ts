@@ -6,13 +6,14 @@ import {spawn} from "node:child_process";
 import {dirname, isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {exportAnalysis} from "./reports";
-import {atomicJson, dataDir, message, resolveExecutable} from "./system";
+import {atomicJson, dataDir, message, resolveExecutable, trustSystemCertificates} from "./system";
 import {monitorReport, monitorStatus, runMonitor} from "./monitor";
 import type {MonitorRun} from "./monitor-types";
 import {checkUpdate, fetchUpdate, lastInstall, launchVerifiedUpdate, repository, type Update} from "./updates";
 import {migratePreviousProfile} from "./migration";
 import {mcpDestination, monitorLockedByOther, reportsRoot, sharedHandlers, string, validAnalysis, type Handler, type Input} from "./handlers";
 
+trustSystemCertificates();
 const profile = join(dataDir, "electron");
 mkdirSync(profile, {recursive: true});
 app.setPath("userData", profile);
