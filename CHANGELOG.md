@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Não lançado
+## 0.14.2
 
 - O progresso das operações (por exemplo, **Atualizar OSV e CISA KEV**) passa a flutuar no canto inferior direito da janela, e a mensagem de status fica numa barra fixa embaixo. Antes os dois ficavam fora da tela quando a página estava rolada, e só o botão desativado indicava que algo estava acontecendo.
 
