@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Não lançado
+## 0.14.0
 
 - Remove do Decisor a opção **OpenCode CLI · servidor local** (`--decider opencode-local`); a opção restante passa a se chamar só **OpenCode CLI**. Para um modelo local, use **Modelo local via API de chat**, que chama o mesmo `/v1/chat/completions`. Configurações salvas com o modo antigo passam para a API de chat com a mesma porta e o mesmo modelo.
 - Agente, Revisor e Decisor agrupam as origens em **Local**, **CLI** e **API**. Os CLIs (Codex, Claude Code, OpenCode e Antigravity) não mostram campo de chave e usam só o login ou a chave já configurados no próprio CLI.
