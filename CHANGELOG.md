@@ -1,6 +1,6 @@
 # Histórico de versões
 
-## Não lançado
+## 0.14.1
 
 - O DepTriagem passa a confiar também nos certificados instalados no sistema, além dos que vêm com o Node. Antivírus como o Kaspersky e proxies corporativos inspecionam a conexão com um certificado próprio, e as APIs (por exemplo, a OpenRouter) falhavam com **Não foi possível conectar**.
 - Quando a conexão falha por certificado, a mensagem diz isso e sugere conferir antivírus ou proxy; nas outras falhas de conexão, a mensagem inclui o código técnico (por exemplo, `ECONNRESET`).
