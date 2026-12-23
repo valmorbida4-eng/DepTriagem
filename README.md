@@ -8,7 +8,7 @@ TypeScript puro. O pacote não declara dependências npm de produção.
 
 | Sistema | Pacote | Arquitetura |
 | --- | --- | --- |
-| Windows | `DepTriagem-Setup-0.14.2-win-x64.exe` | x64 |
+| Windows | `DepTriagem-Setup-0.15.0-win-x64.exe` | x64 |
 | Linux | AppImage, DEB ou RPM | x64 e ARM64 |
 | macOS | DMG | Intel e Apple Silicon |
 
@@ -341,6 +341,16 @@ A janela carrega recursos locais. O processo de renderização fica isolado
 e pede operações específicas ao processo principal. Consulte
 [Segurança e privacidade](SECURITY.md) e a
 [decisão da migração para Electron](docs/adr/0006-electron.md).
+
+## Vídeos
+
+O botão **Vídeos de ajuda**, no topo e no rodapé da janela, lista os vídeos
+publicados e toca cada um na própria janela. A lista vem de
+[docs/help-videos.json](docs/help-videos.json) na `main`, e os arquivos ficam
+em releases `videos-ajuda*`, separadas das versões do programa.
+
+- [Apresentação completa, em português (1:51)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.14/deptriagem-v0.14.2-pt-BR.mp4)
+- [Complete walkthrough, English subtitles (1:51)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.14/deptriagem-v0.14.2-sub-EN-github-10mb.mp4)
 
 ## Manuais
 

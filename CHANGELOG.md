@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 0.15.0
+
+- Novo botão **Vídeos de ajuda** no topo da janela e no rodapé: mostra a lista de vídeos por versão e toca o vídeo na própria janela, com a opção de abrir no navegador. Sem internet, oferece os manuais. Funciona também no modo servidor web.
+- Primeiro vídeo: apresentação completa do DepTriagem (1:51), com narração em português. Há também uma versão legendada em inglês na release `videos-ajuda-0.14`.
+
 ## 0.14.2
 
 - O progresso das operações (por exemplo, **Atualizar OSV e CISA KEV**) passa a flutuar no canto inferior direito da janela, e a mensagem de status fica numa barra fixa embaixo. Antes os dois ficavam fora da tela quando a página estava rolada, e só o botão desativado indicava que algo estava acontecendo.

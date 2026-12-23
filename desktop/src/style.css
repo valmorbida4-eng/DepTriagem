@@ -84,7 +84,9 @@ body { padding-bottom: 40px; }
 .badge[data-error="true"] { background: var(--danger); border-color: var(--danger-text); }
 @media (max-width: 900px) {
   .model-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .header-content { gap: 10px; }
+  .header-content { gap: 8px; }
+  .header-content .wide { display: none; }
+  .header-content nav button { padding-inline: 8px; }
   main, footer, .header-content { padding-inline: 18px; }
   .card { padding: 15px; }
   .models .actions { gap: 5px; }
@@ -121,7 +123,7 @@ body { padding-bottom: 40px; }
 .project-models .field-action + label, #model-roles .field-action + label { margin-top: 8px; }
 .project-models p { font-size: 12px; }
 
-#model-picker {
+#model-picker, #videos-dialog {
   width: min(600px, calc(100% - 36px));
   max-height: calc(100% - 36px);
   color: var(--text);
@@ -130,8 +132,15 @@ body { padding-bottom: 40px; }
   border-radius: 12px;
   padding: 18px;
 }
-#model-picker::backdrop { background: rgb(0 0 0 / 55%); }
-#model-picker h2 { margin: 0 0 10px; font-size: 19px; }
+#videos-dialog { width: min(860px, calc(100% - 36px)); }
+#model-picker::backdrop, #videos-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+#model-picker h2, #videos-dialog h2 { margin: 0 0 10px; font-size: 19px; }
 #model-picker-results label + label { margin-top: 10px; }
+#videos-list h3 { margin: 10px 0 4px; font-size: 13px; color: var(--muted); }
+#videos-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#videos-list button[aria-current] { background: var(--selected); color: var(--selected-text); }
+#videos-player { display: block; width: 100%; max-height: 60vh; margin-top: 12px; border-radius: 8px; background: #000; }
+#videos-player[hidden] { display: none; }
+#videos-offline { margin-top: 12px; }
 
 #mcp-destination { overflow-wrap: anywhere; }

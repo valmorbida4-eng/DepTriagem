@@ -20,6 +20,7 @@ const types: Record<string, string> = {
   ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
 };
 const webCsp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+  "media-src https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com; " +
   "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export interface ServeOptions {
@@ -153,6 +154,7 @@ export async function startServer(options: ServeOptions = {}) {
     "app:pick": unavailable("No navegador, digite o caminho no servidor no campo correspondente."),
     "app:save-report": unavailable("No navegador, o relatório é baixado pela própria página."),
     "manual:open": unavailable("No navegador, os manuais abrem em uma nova aba."),
+    "help:open-video": unavailable("No navegador, o vídeo abre em uma nova aba."),
     "app:export-analysis": async (value: Input) => {
       const report = validAnalysis(value.report);
       if (!report) return null;

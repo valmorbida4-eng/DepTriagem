@@ -11,6 +11,7 @@ import {monitorReport, monitorStatus, runMonitor} from "./monitor";
 import type {MonitorRun} from "./monitor-types";
 import {checkUpdate, fetchUpdate, lastInstall, launchVerifiedUpdate, repository, type Update} from "./updates";
 import {migratePreviousProfile} from "./migration";
+import {isHelpVideoUrl} from "./help-videos";
 import {mcpDestination, monitorLockedByOther, reportsRoot, sharedHandlers, string, validAnalysis, type Handler, type Input} from "./handlers";
 
 trustSystemCertificates();
@@ -115,6 +116,11 @@ function handlers(): Record<string, Handler> {
   return {
     ...shared,
     "manual:open": (value: Input) => openManual(string(value.name)),
+    "help:open-video": async (value: Input) => {
+      if (!isHelpVideoUrl(value.url)) throw new Error("Endereço de vídeo inválido.");
+      await shell.openExternal(value.url);
+      return true;
+    },
     "diagnostics:copy": async () => {
       clipboard.writeText(await shared["diagnostics:copy"]());
       return true;
