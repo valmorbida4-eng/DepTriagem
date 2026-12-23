@@ -6,6 +6,10 @@
 
 **[Baixar a versão mais recente / Download the latest release](https://github.com/valmorbida4-eng/DepTriagem/releases/latest)**
 
+**Vídeo de apresentação (v0.15.0, 1 min 51 s):**
+
+https://github.com/user-attachments/assets/77bf595c-b3a9-47d2-8a23-1d7022076461
+
 Aplicativo desktop de perfil pequeno para análise de dependências e triagem
 local. A janela usa **Electron 45**, HTML, CSS e
 TypeScript puro. O pacote não declara dependências npm de produção.
@@ -355,8 +359,8 @@ publicados e toca cada um na própria janela. A lista vem de
 [docs/help-videos.json](docs/help-videos.json) na `main`, e os arquivos ficam
 em releases `videos-ajuda*`, separadas das versões do programa.
 
-- [Apresentação completa, em português (1:50)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-pt-BR.mp4)
-- [Complete walkthrough, English subtitles (1:50)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-sub-EN-github-10mb.mp4)
+- [Apresentação completa, em português (1:51)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-pt-BR.mp4)
+- [Complete walkthrough, English subtitles (1:51)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-sub-EN-github-10mb.mp4)
 
 ## Manuais
 
