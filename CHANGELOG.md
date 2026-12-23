@@ -3,7 +3,9 @@
 ## 0.15.0
 
 - Novo botão **Vídeos de ajuda** no topo da janela e no rodapé: mostra a lista de vídeos por versão e toca o vídeo na própria janela, com a opção de abrir no navegador. Sem internet, oferece os manuais. Funciona também no modo servidor web.
-- Primeiro vídeo: apresentação completa do DepTriagem (1:51), com narração em português. Há também uma versão legendada em inglês na release `videos-ajuda-0.14`.
+- Novo ajuste de zoom no topo da janela, igual ao do Llama Desktop Launcher: botões **−**, **100%** e **+**, atalhos Ctrl + +, Ctrl + - e Ctrl + 0 e Ctrl com a roda do mouse, de 50% a 200%. O valor fica guardado.
+- Primeiro vídeo: apresentação completa do DepTriagem (1:50), com narração em português. Há também uma versão legendada em inglês na release `videos-ajuda-0.15`.
+- Corrige 29 alertas de segurança em dependências usadas só para gerar os instaladores (`cross-spawn`, `minimatch`, `plist`, `semver` e `tar`). O aplicativo continua sem dependências npm de produção.
 
 ## 0.14.2
 

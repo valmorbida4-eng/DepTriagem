@@ -6,12 +6,13 @@ import {spawn} from "node:child_process";
 import {dirname, isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {exportAnalysis} from "./reports";
-import {atomicJson, dataDir, message, resolveExecutable, trustSystemCertificates} from "./system";
+import {atomicJson, dataDir, message, resolveExecutable, trustSystemCertificates, saveSettings, settings} from "./system";
 import {monitorReport, monitorStatus, runMonitor} from "./monitor";
 import type {MonitorRun} from "./monitor-types";
 import {checkUpdate, fetchUpdate, lastInstall, launchVerifiedUpdate, repository, type Update} from "./updates";
 import {migratePreviousProfile} from "./migration";
 import {isHelpVideoUrl} from "./help-videos";
+import {clampZoom, stepZoom, zoomKey, type ZoomDirection} from "./zoom";
 import {mcpDestination, monitorLockedByOther, reportsRoot, sharedHandlers, string, validAnalysis, type Handler, type Input} from "./handlers";
 
 trustSystemCertificates();
@@ -116,6 +117,10 @@ function handlers(): Record<string, Handler> {
   return {
     ...shared,
     "manual:open": (value: Input) => openManual(string(value.name)),
+    "app:zoom": async (value: Input) => {
+      const direction = value.direction;
+      return direction === "in" || direction === "out" || direction === "reset" ? changeZoom(direction) : zoom;
+    },
     "help:open-video": async (value: Input) => {
       if (!isHelpVideoUrl(value.url)) throw new Error("Endereço de vídeo inválido.");
       await shell.openExternal(value.url);
@@ -252,14 +257,44 @@ function handlers(): Record<string, Handler> {
   };
 }
 
+let zoom = 1;
+function applyZoom() {
+  if (!window || window.isDestroyed()) return;
+  window.webContents.setZoomFactor(zoom);
+  window.webContents.send("zoom:changed", zoom);
+}
+function changeZoom(direction: ZoomDirection) {
+  const next = stepZoom(zoom, direction);
+  if (next !== zoom) {
+    zoom = next;
+    void saveSettings({zoom}).catch(() => undefined);
+  }
+  applyZoom();
+  return zoom;
+}
+
 function createWindow() {
   const options: Electron.BrowserWindowConstructorOptions = {
     width: 1150, height: 780, minWidth: 820, minHeight: 600, title: "DepTriagem",
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#0e151a" : "#eef4f1", autoHideMenuBar: true,
     webPreferences: {preload: join(__dirname, "preload.js"), contextIsolation: true, sandbox: true,
-      nodeIntegration: false, devTools: !app.isPackaged, webSecurity: true},
+      nodeIntegration: false, devTools: !app.isPackaged, webSecurity: true, zoomFactor: zoom},
   };
   window = new BrowserWindow(options);
+  window.webContents.on("before-input-event", (event, input) => {
+    const direction = zoomKey(input);
+    if (!direction) return;
+    event.preventDefault();
+    changeZoom(direction);
+  });
+  // Um giro da roda com Ctrl gera vários eventos seguidos: um degrau a cada 80 ms.
+  let lastWheel = 0;
+  window.webContents.on("zoom-changed", (_event, direction) => {
+    if (Date.now() - lastWheel < 80) return;
+    lastWheel = Date.now();
+    changeZoom(direction);
+  });
+  window.webContents.on("did-finish-load", applyZoom);
   window.webContents.setWindowOpenHandler(() => ({action: "deny"}));
   window.webContents.on("will-navigate", event => event.preventDefault());
   window.webContents.on("will-attach-webview", event => event.preventDefault());
@@ -301,6 +336,7 @@ else {
       });
     }
     nativeTheme.on("updated", () => window?.webContents.send("theme:changed", nativeTheme.shouldUseDarkColors));
+    zoom = clampZoom((await settings()).zoom);
     createWindow();
     if (migrationError) void dialog.showMessageBox({type: "warning", title: "Migração do perfil",
       message: "A cópia do perfil anterior ficou incompleta. Confira as preferências e os catálogos."});

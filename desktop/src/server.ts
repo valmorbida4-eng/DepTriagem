@@ -154,6 +154,7 @@ export async function startServer(options: ServeOptions = {}) {
     "app:pick": unavailable("No navegador, digite o caminho no servidor no campo correspondente."),
     "app:save-report": unavailable("No navegador, o relatório é baixado pela própria página."),
     "manual:open": unavailable("No navegador, os manuais abrem em uma nova aba."),
+    "app:zoom": unavailable("No navegador, use o zoom da página."),
     "help:open-video": unavailable("No navegador, o vídeo abre em uma nova aba."),
     "app:export-analysis": async (value: Input) => {
       const report = validAnalysis(value.report);

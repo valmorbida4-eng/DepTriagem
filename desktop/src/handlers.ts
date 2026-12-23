@@ -15,7 +15,7 @@ import {mcpConfig, mcpConnection, mcpTarget, testMcp} from "./mcp";
 
 /** Canais aceitos pela interface, iguais no preload do Electron e no servidor web. */
 export const channels = [
-  "app:state", "app:settings", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
+  "app:state", "app:settings", "app:zoom", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
   "monitor:status", "monitor:save", "monitor:run", "monitor:open-report",
   "manual:open", "help:videos", "help:open-video", "diagnostics:copy",
   "tools:status", "model:credentials", "model:credential", "model:test", "model:list",

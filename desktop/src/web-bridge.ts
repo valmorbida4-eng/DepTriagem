@@ -124,5 +124,6 @@
     onMonitor(listener) { monitorListeners.push(listener); },
     onProgress(listener) { progressListeners.push(listener as (id: string, value: never) => void); },
     onTheme(listener) { themeListeners.push(listener); },
+    onZoom() { /* No navegador, o zoom é o da própria página. */ },
   };
 })();

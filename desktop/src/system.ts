@@ -54,6 +54,7 @@ export interface Settings {
   launcher_models?: Partial<Record<import("./launcher").Role, string>>;
   launcher_reviewer?: Chat;
   theme?: "system" | "light" | "dark" | "Sistema" | "Claro" | "Escuro";
+  zoom?: number;
   update_check?: boolean;
   models?: ModelPlan;
   triage_decider?: DeciderConfig;

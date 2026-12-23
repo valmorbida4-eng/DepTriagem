@@ -355,8 +355,8 @@ publicados e toca cada um na própria janela. A lista vem de
 [docs/help-videos.json](docs/help-videos.json) na `main`, e os arquivos ficam
 em releases `videos-ajuda*`, separadas das versões do programa.
 
-- [Apresentação completa, em português (1:51)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.14/deptriagem-v0.14.2-pt-BR.mp4)
-- [Complete walkthrough, English subtitles (1:51)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.14/deptriagem-v0.14.2-sub-EN-github-10mb.mp4)
+- [Apresentação completa, em português (1:50)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-pt-BR.mp4)
+- [Complete walkthrough, English subtitles (1:50)](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-sub-EN-github-10mb.mp4)
 
 ## Manuais
 

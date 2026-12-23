@@ -183,6 +183,20 @@ field("theme-toggle").addEventListener("click", () => {
 });
 window.deptriagem.onTheme(next => { dark = next; applyTheme(); });
 
+function showZoom(factor: number) {
+  const label = Math.round(factor * 100) + "%", reset = field<HTMLButtonElement>("zoom-reset");
+  reset.textContent = label;
+  reset.setAttribute("aria-label", `Zoom ${label}. Clique para voltar a 100%`);
+  field<HTMLButtonElement>("zoom-out").disabled = factor <= 0.5;
+  field<HTMLButtonElement>("zoom-in").disabled = factor >= 2;
+}
+for (const direction of ["out", "reset", "in"]) {
+  field("zoom-" + direction).addEventListener("click", () => {
+    void invoke<number>("app:zoom", {direction}).then(showZoom).catch(error => setStatus(error.message, true));
+  });
+}
+window.deptriagem.onZoom(showZoom);
+
 field("reset-reports").addEventListener("click", () => { field<HTMLInputElement>("reports-path").value = ""; });
 act("save-preferences", async () => {
   await invoke("app:settings", {reports_dir: field<HTMLInputElement>("reports-path").value});
@@ -1542,7 +1556,7 @@ act("copy-diagnostics", async () => {
 let webMode = false;
 function applyWebMode() {
   document.documentElement.dataset.mode = "web";
-  document.querySelectorAll<HTMLElement>("[data-pick], [data-page=updates], #update-badge, #page-updates, #open-launcher, #github-login")
+  document.querySelectorAll<HTMLElement>("[data-pick], [data-page=updates], #update-badge, #zoom-control, #page-updates, #open-launcher, #github-login")
     .forEach(element => { element.hidden = true; });
   field<HTMLInputElement>("reports-path").readOnly = false;
   field<HTMLInputElement>("reports-path").placeholder = "Caminho absoluto no servidor ou pasta de relat\u00f3rios do perfil";
@@ -1582,6 +1596,7 @@ async function initialize() {
   field<HTMLInputElement>("launcher-reviewer-model").value = localReviewer?.model ?? "";
   for (const role of Object.keys(modelRoles) as ModelRole[]) projectProvider(role).selectedIndex = -1;
   refreshModels();
+  if (!webMode) showZoom(await invoke<number>("app:zoom"));
   theme = ({Sistema: "system", Claro: "light", Escuro: "dark"} as Record<string, Theme>)[state.settings.theme || ""] ||
     themeModes.find(mode => mode === state.settings.theme) || "system";
   field<HTMLInputElement>("catalog-path").value = state.settings.catalog_dir || "";

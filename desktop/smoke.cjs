@@ -181,6 +181,15 @@ require("../build/electron/main.js");
     assert.equal(await execute("document.querySelector('#operations').hidden"), true);
     assert.ok(await execute("document.querySelector('#project-decision-result').textContent.includes('Decisor · Priorizar revisão')"));
     assert.ok(await execute("document.querySelector('#project-result').textContent.includes('CVSS base 8.1')"));
+    const zoomLabel = () => execute("document.querySelector('#zoom-reset').textContent");
+    assert.equal(await zoomLabel(), "100%");
+    await execute("document.querySelector('#zoom-in').click()");
+    for (let index = 0; index < 80 && await zoomLabel() !== "110%"; index++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(await zoomLabel(), "110%");
+    assert.equal(Math.round(window.webContents.getZoomFactor() * 100), 110);
+    window.webContents.sendInputEvent({type: "keyDown", keyCode: "0", modifiers: ["control"]});
+    for (let index = 0; index < 80 && await zoomLabel() !== "100%"; index++) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(await zoomLabel(), "100%");
     ipcMain.removeHandler("help:videos");
     let videos = {ok: true, data: [{id: "a", title: "Vídeo de teste", duration: 111, version: "0.14.2",
       url: "https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.0/teste.mp4", newer: false}]};
