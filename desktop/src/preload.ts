@@ -1,9 +1,9 @@
 import {contextBridge, ipcRenderer} from "electron";
 
 const channels = new Set([
-  "app:state", "app:settings", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
+  "app:state", "app:settings", "app:zoom", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
   "monitor:status", "monitor:save", "monitor:run", "monitor:open-report",
-  "manual:open", "diagnostics:copy",
+  "manual:open", "help:videos", "help:open-video", "diagnostics:copy",
   "tools:status", "model:credentials", "model:credential", "model:test", "model:list",
   "launcher:reviewer-models",
   "mcp:destination", "mcp:preview", "mcp:copy", "mcp:test", "mcp:open-location", "mcp:connection",
@@ -28,5 +28,8 @@ contextBridge.exposeInMainWorld("deptriagem", {
   },
   onTheme(listener: (dark: boolean) => void) {
     ipcRenderer.on("theme:changed", (_event, dark: boolean) => listener(dark));
+  },
+  onZoom(listener: (factor: number) => void) {
+    ipcRenderer.on("zoom:changed", (_event, factor: number) => listener(factor));
   },
 });

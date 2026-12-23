@@ -1,4 +1,5 @@
 import type {ReportProgress} from "./progress";
+import {helpVideos} from "./help-videos";
 import {mkdir, open, readFile, rm, stat} from "node:fs/promises";
 import {homedir} from "node:os";
 import {isAbsolute, join} from "node:path";
@@ -14,9 +15,9 @@ import {mcpConfig, mcpConnection, mcpTarget, testMcp} from "./mcp";
 
 /** Canais aceitos pela interface, iguais no preload do Electron e no servidor web. */
 export const channels = [
-  "app:state", "app:settings", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
+  "app:state", "app:settings", "app:zoom", "app:pick", "app:read-report", "app:save-report", "app:export-analysis",
   "monitor:status", "monitor:save", "monitor:run", "monitor:open-report",
-  "manual:open", "diagnostics:copy",
+  "manual:open", "help:videos", "help:open-video", "diagnostics:copy",
   "tools:status", "model:credentials", "model:credential", "model:test", "model:list",
   "launcher:reviewer-models",
   "mcp:destination", "mcp:preview", "mcp:copy", "mcp:test", "mcp:open-location", "mcp:connection",
@@ -184,6 +185,7 @@ export function sharedHandlers(host: Host) {
     "app:state": async () => ({version, settings: await settings(), dark: host.dark(), mode: host.mode,
       packaged: host.packaged, platform: process.platform, modelEfforts, modelListings, apiProviders}),
     "diagnostics:copy": () => diagnosticsText(),
+    "help:videos": () => helpVideos(),
     "app:settings": async (value: Input) => {
       const patch: Settings = {};
       if (typeof value.catalog_dir === "string") patch.catalog_dir = value.catalog_dir.trim();

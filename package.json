@@ -1,6 +1,6 @@
 {
   "name": "deptriagem-desktop",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "private": true,
   "description": "DepTriagem desktop para triagem local e revisão de dependências",
   "author": "valmorbida4-eng <279383975+valmorbida4-eng@users.noreply.github.com>",
@@ -80,6 +80,9 @@
   },
   "homepage": "https://github.com/valmorbida4-eng/DepTriagem",
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "^11.0.9"
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.9",
+    "plist": "^5.0.1",
+    "semver@>=7.0.0 <7.8.6": "^7.8.6",
+    "tar": "^8.1.12"
   }
 }

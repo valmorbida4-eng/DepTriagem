@@ -208,3 +208,10 @@ test("preload, handlers e servidor usam a mesma lista de canais", () => {
   assert.deepEqual([...listed].sort(), [...handlers.channels].sort());
   assert.throws(() => server.webIndex("<html></html>"), /CSP/);
 });
+
+test("a janela e o navegador só carregam vídeos do GitHub", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "src", "index.html"), "utf8");
+  const media = "media-src https://github.com https://objects.githubusercontent.com https://release-assets.githubusercontent.com;";
+  assert.ok(html.includes(media));
+  assert.ok(server.webIndex(html).includes(media));
+});

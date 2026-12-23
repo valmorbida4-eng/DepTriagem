@@ -90,6 +90,14 @@
           window.open("manuais/" + file, "_blank", "noopener");
           return {ok: true, data: true};
         }
+        case "help:open-video": {
+          const url = String(value.url);
+          if (!url.startsWith("https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda")) {
+            return {ok: false, message: "Endereço de vídeo inválido."};
+          }
+          window.open(url, "_blank", "noopener");
+          return {ok: true, data: true};
+        }
         case "diagnostics:copy":
         case "mcp:copy": {
           const reply = await remote(channel, input);
@@ -116,5 +124,6 @@
     onMonitor(listener) { monitorListeners.push(listener); },
     onProgress(listener) { progressListeners.push(listener as (id: string, value: never) => void); },
     onTheme(listener) { themeListeners.push(listener); },
+    onZoom() { /* No navegador, o zoom é o da própria página. */ },
   };
 })();

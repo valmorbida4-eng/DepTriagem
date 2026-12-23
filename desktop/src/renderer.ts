@@ -183,6 +183,20 @@ field("theme-toggle").addEventListener("click", () => {
 });
 window.deptriagem.onTheme(next => { dark = next; applyTheme(); });
 
+function showZoom(factor: number) {
+  const label = Math.round(factor * 100) + "%", reset = field<HTMLButtonElement>("zoom-reset");
+  reset.textContent = label;
+  reset.setAttribute("aria-label", `Zoom ${label}. Clique para voltar a 100%`);
+  field<HTMLButtonElement>("zoom-out").disabled = factor <= 0.5;
+  field<HTMLButtonElement>("zoom-in").disabled = factor >= 2;
+}
+for (const direction of ["out", "reset", "in"]) {
+  field("zoom-" + direction).addEventListener("click", () => {
+    void invoke<number>("app:zoom", {direction}).then(showZoom).catch(error => setStatus(error.message, true));
+  });
+}
+window.deptriagem.onZoom(showZoom);
+
 field("reset-reports").addEventListener("click", () => { field<HTMLInputElement>("reports-path").value = ""; });
 act("save-preferences", async () => {
   await invoke("app:settings", {reports_dir: field<HTMLInputElement>("reports-path").value});
@@ -1463,6 +1477,76 @@ field("automatic-update").addEventListener("change", () => {
 for (const name of ["usage", "integration", "diagnostics"]) {
   act("manual-" + name, async () => { await invoke("manual:open", {name}); });
 }
+
+// Vídeos de ajuda: lista publicada no repositório, agrupada por versão; sem internet, os manuais.
+interface HelpVideo {title: string; duration: number; version: string; url: string; newer: boolean}
+const videosDialog = field<HTMLDialogElement>("videos-dialog");
+const videosPlayer = field<HTMLVideoElement>("videos-player");
+let videosCall = 0;
+function stopVideo() {
+  videosPlayer.pause();
+  videosPlayer.removeAttribute("src");
+  videosPlayer.load();
+  videosPlayer.hidden = true;
+  field("videos-open-browser").hidden = true;
+}
+function playVideo(video: HelpVideo, button: HTMLButtonElement) {
+  field("videos-list").querySelectorAll("[aria-current]").forEach(node => node.removeAttribute("aria-current"));
+  button.setAttribute("aria-current", "true");
+  field("videos-offline").hidden = true;
+  videosPlayer.src = video.url;
+  videosPlayer.hidden = false;
+  field("videos-open-browser").hidden = false;
+  void videosPlayer.play().catch(() => undefined);
+}
+function videoRow(video: HelpVideo) {
+  const row = document.createElement("li"), button = document.createElement("button");
+  button.type = "button";
+  button.textContent = `${video.title} · ${Math.floor(video.duration / 60)}:${String(video.duration % 60).padStart(2, "0")}`;
+  button.addEventListener("click", () => playVideo(video, button));
+  row.append(button);
+  if (video.newer) {
+    const note = document.createElement("small");
+    note.textContent = ` Mostra a v${video.version}, mais nova que a instalada.`;
+    row.append(note);
+  }
+  return row;
+}
+async function openVideos() {
+  const call = ++videosCall;
+  stopVideo();
+  const list = field("videos-list");
+  list.replaceChildren();
+  field("videos-offline").hidden = true;
+  setText("videos-status", "Carregando a lista de vídeos…");
+  if (!videosDialog.open) videosDialog.showModal();
+  try {
+    const videos = await invoke<HelpVideo[]>("help:videos");
+    if (call !== videosCall) return;
+    setText("videos-status", videos.length ? "" : "Nenhum vídeo publicado ainda.");
+    for (const version of new Set(videos.map(video => video.version))) {
+      const heading = document.createElement("h3"), group = document.createElement("ul");
+      heading.textContent = "v" + version;
+      group.append(...videos.filter(video => video.version === version).map(videoRow));
+      list.append(heading, group);
+    }
+  } catch (error) {
+    if (call !== videosCall) return;
+    setText("videos-status", (error as Error).message, true);
+    field("videos-offline").hidden = false;
+  }
+}
+act("open-videos", openVideos);
+act("videos-link", openVideos);
+act("videos-open-browser", async () => { await invoke("help:open-video", {url: videosPlayer.src}); });
+field("videos-close").addEventListener("click", () => videosDialog.close());
+videosDialog.addEventListener("close", () => { videosCall++; stopVideo(); });
+videosPlayer.addEventListener("error", () => {
+  if (videosPlayer.getAttribute("src")) field("videos-offline").hidden = false;
+});
+videosDialog.querySelectorAll<HTMLButtonElement>("[data-manual]").forEach(button => button.addEventListener("click", () => {
+  void invoke("manual:open", {name: button.dataset.manual}).catch(error => setText("videos-status", error.message, true));
+}));
 act("copy-diagnostics", async () => {
   await invoke("diagnostics:copy");
   setStatus("Diagn\u00f3stico copiado.");
@@ -1472,7 +1556,7 @@ act("copy-diagnostics", async () => {
 let webMode = false;
 function applyWebMode() {
   document.documentElement.dataset.mode = "web";
-  document.querySelectorAll<HTMLElement>("[data-pick], [data-page=updates], #update-badge, #page-updates, #open-launcher, #github-login")
+  document.querySelectorAll<HTMLElement>("[data-pick], [data-page=updates], #update-badge, #zoom-control, #page-updates, #open-launcher, #github-login")
     .forEach(element => { element.hidden = true; });
   field<HTMLInputElement>("reports-path").readOnly = false;
   field<HTMLInputElement>("reports-path").placeholder = "Caminho absoluto no servidor ou pasta de relat\u00f3rios do perfil";
@@ -1512,6 +1596,7 @@ async function initialize() {
   field<HTMLInputElement>("launcher-reviewer-model").value = localReviewer?.model ?? "";
   for (const role of Object.keys(modelRoles) as ModelRole[]) projectProvider(role).selectedIndex = -1;
   refreshModels();
+  if (!webMode) showZoom(await invoke<number>("app:zoom"));
   theme = ({Sistema: "system", Claro: "light", Escuro: "dark"} as Record<string, Theme>)[state.settings.theme || ""] ||
     themeModes.find(mode => mode === state.settings.theme) || "system";
   field<HTMLInputElement>("catalog-path").value = state.settings.catalog_dir || "";
