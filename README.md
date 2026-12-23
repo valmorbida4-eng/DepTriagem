@@ -1,5 +1,11 @@
 # DepTriagem
 
+**DepTriagem** é um aplicativo gratuito e de código aberto para encontrar e priorizar vulnerabilidades nas dependências dos seus projetos, no Windows, Linux e macOS. Ele analisa pastas locais, commits Git e repositórios do GitHub com o OSV-Scanner, compara os resultados com os catálogos OSV e CISA KEV baixados no seu computador e gera relatórios com CVSS e versões corrigidas. Funciona com npm, PyPI e NuGet, e também por linha de comando, servidor MCP e navegador.
+
+**DepTriagem** is a free, open-source desktop app for dependency vulnerability scanning and triage on Windows, Linux and macOS. It scans local folders, Git commits and GitHub repositories with OSV-Scanner, matches the results against local copies of the OSV and CISA KEV catalogs, and reports CVSS scores and fixed versions. It covers npm, PyPI and NuGet, and also runs as a CLI, an MCP server and a web server. The interface and manuals are in Brazilian Portuguese.
+
+**[Baixar a versão mais recente / Download the latest release](https://github.com/valmorbida4-eng/DepTriagem/releases/latest)**
+
 Aplicativo desktop de perfil pequeno para análise de dependências e triagem
 local. A janela usa **Electron 45**, HTML, CSS e
 TypeScript puro. O pacote não declara dependências npm de produção.
