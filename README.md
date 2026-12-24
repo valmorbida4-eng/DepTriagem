@@ -10,7 +10,9 @@
 
 https://github.com/user-attachments/assets/77bf595c-b3a9-47d2-8a23-1d7022076461
 
-**[Video with English subtitles / Vídeo com legendas em inglês](https://github.com/valmorbida4-eng/DepTriagem/releases/download/videos-ajuda-0.15/deptriagem-v0.15.0-sub-EN-github-10mb.mp4)**
+**Video with English subtitles / Vídeo com legendas em inglês:**
+
+https://github.com/user-attachments/assets/fed16731-ee0c-43e1-b46a-e94f90f5aa9c
 
 Aplicativo desktop de perfil pequeno para análise de dependências e triagem
 local. A janela usa **Electron 45**, HTML, CSS e
